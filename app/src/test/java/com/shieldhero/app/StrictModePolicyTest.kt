@@ -90,4 +90,13 @@ class StrictModePolicyTest {
         assertFalse(PartnerCodes.verify("", salt, hash))
         assertNotEquals(hash, PartnerCodes.hash(code, PartnerCodes.newSalt())) // salted
     }
+
+    @Test fun locksAreCappedAtTwoDays() {
+        val now = 1_000_000L
+        val twoDays = 48 * 3_600_000L
+        assertEquals(now + twoDays, StrictModePolicy.clampLockUntil(now + 30L * 24 * 3_600_000L, now))
+        assertEquals(now + 3_600_000L, StrictModePolicy.clampLockUntil(now + 3_600_000L, now))
+        assertEquals(48 * 60, StrictModePolicy.clampPartnerEmergencyMinutes(72 * 60))
+        assertEquals(60, StrictModePolicy.clampPartnerEmergencyMinutes(5))
+    }
 }

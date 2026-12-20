@@ -144,6 +144,7 @@ class DnsVpnService : VpnService() {
 
     override fun onRevoke() {
         shutdown()
+        PermissionWatchdog.checkAsync(applicationContext, delayMs = 1_000)
         super.onRevoke()
     }
 

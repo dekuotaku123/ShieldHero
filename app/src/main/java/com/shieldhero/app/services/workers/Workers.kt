@@ -81,12 +81,25 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 }
 
+/** Re-checks every permission protection depends on and (re)posts the "protection is off" alert. */
+class PermissionCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        com.shieldhero.app.services.PermissionWatchdog.checkNow(applicationContext)
+        return Result.success()
+    }
+}
+
 object WorkScheduler {
+    private const val PERMISSION_WORK = "shield-permissions"
     private const val SCHEDULE_WORK = "shield-schedule"
     private const val SUMMARY_WORK = "shield-summary"
 
     fun ensureScheduled(context: Context) {
         val wm = WorkManager.getInstance(context)
+        wm.enqueueUniquePeriodicWork(
+            PERMISSION_WORK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<PermissionCheckWorker>(15, TimeUnit.MINUTES).build(),
+        )
         wm.enqueueUniquePeriodicWork(
             SCHEDULE_WORK, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<ScheduleWorker>(15, TimeUnit.MINUTES).build(),

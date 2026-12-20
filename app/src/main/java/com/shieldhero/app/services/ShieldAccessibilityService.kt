@@ -55,6 +55,11 @@ class ShieldAccessibilityService : AccessibilityService() {
     private var lastEscapeAt = 0L
     private var escapeBusyUntil = 0L
     private var redditBusyUntil = 0L
+    private val urlSeenAt = HashMap<String, Long>()
+    private val noUrlSince = HashMap<String, Long>()
+    private val tamperCover by lazy { TamperCover(this) }
+    private var tamperRound = 0
+    private var tamperRoundAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -62,7 +67,15 @@ class ShieldAccessibilityService : AccessibilityService() {
         worker.execute { runCatching { applicationContext.container.installedApps.browserPackages() } } // warm the cache
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        // Switched off in Settings (or killed): alert as soon as the setting has settled.
+        PermissionWatchdog.checkAsync(applicationContext, delayMs = 1_500)
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        runCatching { tamperCover.hide() }
+        PermissionWatchdog.checkAsync(applicationContext, delayMs = 1_500)
         _running.value = false
         worker.shutdownNow()
         super.onDestroy()
@@ -153,7 +166,10 @@ class ShieldAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != pkg) return
 
-        if (pkg in BuiltInLists.settingsPackages && settings.tamperGuard && now >= settings.unlockedUntil && now >= settingsGraceUntil && engine.isStrictActive(now)) {
+        if (pkg in BuiltInLists.settingsPackages && settings.tamperGuard && now >= settings.unlockedUntil && now >= settingsGraceUntil &&
+            // Guard while Strict Mode is on, or while protection and uninstall protection are both on.
+            (engine.isStrictActive(now) || (settings.protectionActive(now) && Permissions.isAdminActive(this)))
+        ) {
             checkTamper(root, settings.guardDateTime)
             return
         }
@@ -161,18 +177,41 @@ class ShieldAccessibilityService : AccessibilityService() {
         if (!settings.protectionActive(now)) return
         val policy = engine.policy(now) ?: return
 
-        BuiltInLists.browserUrlBarIds[pkg]?.let { ids ->
-            // Brave/Chrome hide the URL bar while scrolling: fall back to the last URL seen in this browser.
-            val fresh = readUrl(root, ids)
-            val url = fresh ?: lastUrl[pkg] ?: return@let
-            val previous = lastUrl.put(pkg, url)
-            val hit = policy.checkUrl(url)
-            if (hit != null) {
-                escapeWeb(pkg, hit.copy(target = policy.rootDomain(url) ?: hit.target))
-            } else {
-                if (policy.safeSearch && url != previous) enforceSafeSearch(pkg, url)
-                // Only scan when the URL was read just now, so page text is never attributed to a stale URL.
-                if (fresh != null) policy.contentScan?.let { maybeScanPage(pkg, root, url, policy, it, now) }
+        val knownIds = BuiltInLists.browserUrlBarIds[pkg]
+        if (knownIds != null || pkg in c.installedApps.browserPackages(now)) {
+            // Known URL-bar ids first, then a generic address-bar search: browser updates rename views.
+            val fresh = knownIds?.let { readUrl(root, it) } ?: findAddressBarUrl(root)
+            if (fresh != null) { urlSeenAt[pkg] = now; noUrlSince.remove(pkg) }
+            // Brave/Chrome hide the URL bar while scrolling: fall back to a URL read recently in this browser.
+            val url = fresh ?: lastUrl[pkg]?.takeIf { now - (urlSeenAt[pkg] ?: 0L) < STALE_URL_MS }
+            if (url != null) {
+                val previous = lastUrl.put(pkg, url)
+                val hit = policy.checkUrl(url)
+                if (hit != null) {
+                    escapeWeb(pkg, hit.copy(target = policy.rootDomain(url) ?: hit.target))
+                } else {
+                    if (policy.safeSearch && url != previous) enforceSafeSearch(pkg, url)
+                    // Only scan when the URL was read just now, so page text is never attributed to a stale URL.
+                    if (fresh != null) policy.contentScan?.let { maybeScanPage(pkg, root, url, policy, it, now) }
+                }
+            } else if (hasWebContent(root)) {
+                // Web page on screen but its address can't be read: still scan the text...
+                policy.contentScan?.let { maybeScanPage(pkg, root, "nourl:$pkg", policy, it, now) }
+                // ...and treat the browser as unfilterable if that lasts more than a moment.
+                if (settings.blockUnsupportedBrowsers) {
+                    val since = noUrlSince.getOrPut(pkg) { now }
+                    if (now - since >= NO_URL_GRACE_MS) {
+                        // Restart the timer and look again: if the browser is somehow still on screen, block again.
+                        noUrlSince[pkg] = now
+                        scheduleContentCheck(pkg, NO_URL_GRACE_MS)
+                        block(
+                            BlockHit(BlockKind.APP, c.installedApps.label(pkg), "ShieldHero can't read this browser's address bar, so it can't be filtered. Use Brave, Chrome or Firefox."),
+                            GLOBAL_ACTION_HOME,
+                        )
+                    } else {
+                        scheduleContentCheck(pkg, NO_URL_GRACE_MS - (now - since) + 50)
+                    }
+                }
             }
             return
         }
@@ -267,7 +306,7 @@ class ShieldAccessibilityService : AccessibilityService() {
                 return@postDelayed
             }
             val policy = c.engine.policy()
-            val url = BuiltInLists.browserUrlBarIds[pkg]?.let { ids -> rootInActiveWindow?.let { readUrl(it, ids) } }
+            val url = rootInActiveWindow?.let { r -> BuiltInLists.browserUrlBarIds[pkg]?.let { readUrl(r, it) } ?: findAddressBarUrl(r) }
             if (policy != null && url != null && policy.checkUrl(url) != null) {
                 escapeWeb(pkg, policy.checkUrl(url)!!.copy(target = policy.rootDomain(url) ?: url)) // still blocked: two more
             } else {
@@ -320,6 +359,45 @@ class ShieldAccessibilityService : AccessibilityService() {
         return tag(text) || tag(desc) || gate(text) || gate(desc) || Regex("(?i)\\bnsfw\\b").containsMatchIn(desc)
     }
 
+    /** True when a web page (WebView / Chromium / Gecko content) is on screen. */
+    private fun hasWebContent(root: AccessibilityNodeInfo): Boolean {
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < 400) {
+            val n = stack.removeLast()
+            visited++
+            if (n.className?.toString() == "android.webkit.WebView" && n.isVisibleToUser) return true
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+        }
+        return false
+    }
+
+    /**
+     * Generic address bar: a text field outside the page whose view id looks like a URL bar,
+     * or an edit field whose text is a web address. Doesn't descend into web content.
+     */
+    private fun findAddressBarUrl(root: AccessibilityNodeInfo): String? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.addLast(root)
+        var visited = 0
+        var fallback: String? = null
+        while (queue.isNotEmpty() && visited < 400) {
+            val n = queue.removeFirst()
+            visited++
+            val cls = n.className?.toString().orEmpty()
+            if (cls == "android.webkit.WebView") continue
+            val text = n.text?.toString()?.trim()
+            if (!text.isNullOrEmpty() && text.length < 2048 && BuiltInLists.looksLikeUrl(text)) {
+                val id = n.viewIdResourceName?.substringAfter(":id/")?.lowercase().orEmpty()
+                if (BuiltInLists.ADDRESS_BAR_ID_HINTS.any { it in id }) return text
+                if (fallback == null && (n.isEditable || cls.endsWith("EditText"))) fallback = text
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.addLast(it) }
+        }
+        return fallback
+    }
+
     private fun readUrl(root: AccessibilityNodeInfo, ids: List<String>): String? {
         for (id in ids) {
             val node = root.findAccessibilityNodeInfosByViewId(id).firstOrNull() ?: continue
@@ -349,13 +427,46 @@ class ShieldAccessibilityService : AccessibilityService() {
     }
 
     private fun checkTamper(root: AccessibilityNodeInfo, guardDateTime: Boolean) {
+        if (isTamperScreen(root, guardDateTime)) onTamper()
+    }
+
+    /** A Settings screen that could switch ShieldHero off: its App info, accessibility toggle, admin page... */
+    private fun isTamperScreen(root: AccessibilityNodeInfo, guardDateTime: Boolean): Boolean {
         val text = collectText(root).lowercase()
         val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
-        val tamper = (text.contains(appName) && BuiltInLists.tamperKeywords.any { text.contains(it) }) ||
+        val ownToggle = listOf("use $appName", "$appName shortcut") // accessibility page on Android 12+ / MIUI 13+
+        return (text.contains(appName) && (BuiltInLists.tamperKeywords.any { text.contains(it) } || ownToggle.any { text.contains(it) })) ||
             (guardDateTime && BuiltInLists.dateTimeKeywords.any { text.contains(it) })
-        if (tamper) {
-            block(BlockHit(BlockKind.SETTINGS_TAMPER, "Settings", "Strict Mode protects this screen"), GLOBAL_ACTION_BACK, alsoHome = true)
+    }
+
+    /**
+     * Covers the screen at once so nothing can be tapped, then backs out to the previous screen.
+     * If the protected screen is still there, backs out again; after that, goes home.
+     * No activity launch is needed, so MIUI's background-start restrictions don't get in the way.
+     */
+    private fun onTamper() {
+        val now = System.currentTimeMillis()
+        val hit = BlockHit(BlockKind.SETTINGS_TAMPER, "Settings", "ShieldHero protects this screen")
+        if (!debounced("${hit.kind}:${hit.target}", now)) applicationContext.container.engine.record(hit, now)
+        val covered = tamperCover.show("This setting would switch off your protection, so it is locked.\nTo change it, unlock in the ShieldHero app first.")
+        if (!covered) {
+            // No overlay possible: fall back to the block screen.
+            block(hit, GLOBAL_ACTION_BACK, alsoHome = true)
+            return
         }
+        tamperRound = if (now - tamperRoundAt < TAMPER_ROUND_WINDOW_MS) tamperRound + 1 else 0
+        tamperRoundAt = now
+        performGlobalAction(if (tamperRound >= MAX_TAMPER_BACKS) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
+        // Re-check once the previous screen has settled; the cover stays up meanwhile.
+        handler.postDelayed({ runCatching { recheckTamper() } }, TAMPER_RECHECK_MS)
+    }
+
+    private fun recheckTamper() {
+        val settings = applicationContext.container.engine.settings() ?: return
+        val root = rootInActiveWindow ?: return
+        val pkg = root.packageName?.toString() ?: return
+        if (pkg !in BuiltInLists.settingsPackages) { tamperCover.hide(); return }
+        if (isTamperScreen(root, settings.guardDateTime)) onTamper() else tamperCover.hide()
     }
 
     private fun collectText(root: AccessibilityNodeInfo, maxNodes: Int = 600, maxChars: Int = 20_000): String {
@@ -400,6 +511,11 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val ESCAPE_SETTLE_MS = 1_500L
         private const val BACK_GAP_MS = 350L
         private const val SAFE_URL = "https://www.google.com/"
+        private const val STALE_URL_MS = 10 * 60_000L
+        private const val NO_URL_GRACE_MS = 3_000L
+        private const val TAMPER_RECHECK_MS = 700L
+        private const val TAMPER_ROUND_WINDOW_MS = 4_000L
+        private const val MAX_TAMPER_BACKS = 2
         private val REDDIT_NSFW_CUES = listOf("NSFW", "18+", "Mature content", "over 18")
         const val AUTO_LABEL = "Auto-detected: explicit page text"
         private val _running = MutableStateFlow(false)

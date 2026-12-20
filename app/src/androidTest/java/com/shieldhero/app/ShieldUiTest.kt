@@ -73,6 +73,19 @@ class ShieldUiTest {
         assertEquals(5, Routes.tabs.size)
     }
 
+    @Test fun protectionControlsLiveInSettings() {
+        launch()
+        tab(Routes.SETTINGS)
+        waitFor("protection_card")
+        rule.onNodeWithTag("content_scan_switch").assertExists()
+        rule.onNodeWithTag("safesearch_locked").assertExists()
+        rule.onNodeWithTag("reddit_nsfw_switch").assertExists()
+        rule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("unsupported_browsers_switch"))
+        rule.onNodeWithTag("unsupported_browsers_switch").assertExists()
+        rule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("safe_add"))
+        rule.onNodeWithTag("safe_add").assertExists()
+    }
+
     @Test fun noPaywallAnywhere() {
         val forbidden = listOf("premium", "upgrade", "subscribe", "paywall", "free trial", "go pro", "unlock pro")
         Routes.all.forEach { r -> forbidden.forEach { assertFalse("route $r", r.contains(it, ignoreCase = true)) } }

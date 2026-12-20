@@ -208,7 +208,11 @@ object BuiltInLists {
         "com.opera.mini.native" to listOf("com.opera.mini.native:id/url_field"),
         "com.duckduckgo.mobile.android" to listOf("com.duckduckgo.mobile.android:id/omnibarTextInput"),
         "com.mi.globalbrowser" to listOf("com.mi.globalbrowser:id/url"),
-    )
+        "com.android.browser" to listOf("com.android.browser:id/url", "com.android.browser:id/title_bar_url"), // Mi Browser on older MIUI
+    ) + if (com.shieldhero.app.BuildConfig.DEBUG) {
+        // Test hook: a "supported" browser whose URL-bar id is wrong, to exercise the unreadable-bar path.
+        mapOf("com.example.testbrowser" to listOf("com.example.testbrowser:id/no_such_bar"))
+    } else emptyMap()
 
     /**
      * Apps that answer generic web links but are not browsers a person browses with
@@ -220,6 +224,17 @@ object BuiltInLists {
     )
 
     fun isSupportedBrowser(pkg: String): Boolean = pkg in browserUrlBarIds
+
+    /** View-id fragments used by address bars across browsers. */
+    val ADDRESS_BAR_ID_HINTS = listOf("url", "address", "omnibox", "location", "search_box", "searchbox", "addressbar", "toolbar_title")
+
+    private val URL_LIKE = Regex(
+        "^(https?://)?(([a-z0-9-]+\\.)+[a-z]{2,}|\\d{1,3}(\\.\\d{1,3}){3})(:\\d{1,5})?([/?#]\\S*)?$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "example.com/path", "https://x.y", "10.0.2.2:8765/a" -> true; "search words" -> false. */
+    fun looksLikeUrl(text: String): Boolean = ' ' !in text.trim() && URL_LIKE.matches(text.trim())
 
     /** Reddit's Android app. */
     val redditPackages = setOf("com.reddit.frontpage")
@@ -245,6 +260,7 @@ object BuiltInLists {
         "com.google.android.packageinstaller", "com.android.packageinstaller",
         "com.google.android.permissioncontroller", "com.android.permissioncontroller",
         "com.coloros.safecenter", "com.oplus.safecenter",
+        "com.miui.packageinstaller", "com.miui.powerkeeper", "com.miui.permcenter",
     )
 
     val tamperKeywords = listOf(

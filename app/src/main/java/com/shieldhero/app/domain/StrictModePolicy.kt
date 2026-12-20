@@ -40,6 +40,15 @@ object StrictModePolicy {
 
     fun clampCooldownMinutes(minutes: Int): Int = minutes.coerceIn(MIN_COOLDOWN_MIN, MAX_COOLDOWN_MIN)
 
+    /** No Strict Mode lock (commitment or emergency cooldown) may run longer than two days. */
+    const val MAX_LOCK_MS = 48 * 3_600_000L
+    const val MAX_PARTNER_EMERGENCY_MIN = 48 * 60
+
+    /** Caps a commitment end time to at most [MAX_LOCK_MS] from [now]. */
+    fun clampLockUntil(target: Long, now: Long): Long = minOf(target, now + MAX_LOCK_MS)
+
+    fun clampPartnerEmergencyMinutes(minutes: Int): Int = minutes.coerceIn(60, MAX_PARTNER_EMERGENCY_MIN)
+
     fun evaluate(s: ProtectionState, now: Long): UnlockDecision {
         if (!s.strictActive) return UnlockDecision.Allowed
         if (now < s.unlockedUntil) return UnlockDecision.Allowed

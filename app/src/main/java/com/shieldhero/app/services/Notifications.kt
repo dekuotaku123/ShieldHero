@@ -18,6 +18,7 @@ object Notifications {
     const val CH_FOCUS = "focus"
     const val CH_ALERTS = "alerts"
     const val CH_SUMMARY = "summary"
+    const val CH_PROTECTION = "protection_off"
 
     const val ID_FOCUS = 1001
     const val ID_FOCUS_DONE = 1002
@@ -38,6 +39,9 @@ object Notifications {
                 },
                 NotificationChannel(CH_SUMMARY, "Daily summary", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "A short daily recap"
+                },
+                NotificationChannel(CH_PROTECTION, "Protection turned off", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Urgent alert when a permission ShieldHero needs has been switched off"
                 },
             ),
         )

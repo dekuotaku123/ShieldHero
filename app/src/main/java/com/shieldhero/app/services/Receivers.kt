@@ -42,6 +42,7 @@ class BootReceiver : BroadcastReceiver() {
                 FocusSessionService.command(context, FocusSessionService.ACTION_RESTORE)
             }
             if (s.vpnEnabled) DnsVpnService.start(context)
+            PermissionWatchdog.checkAsync(context, delayMs = 10_000)
         }
     }
 }

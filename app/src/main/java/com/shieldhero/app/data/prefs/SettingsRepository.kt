@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.shieldhero.app.domain.StrictModePolicy
 import com.shieldhero.app.domain.model.AccentPreset
 import com.shieldhero.app.domain.model.ContentSensitivity
 import com.shieldhero.app.domain.model.ThemeMode
@@ -150,7 +151,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             guardDateTime = this[K.guardDateTime] ?: d.guardDateTime,
             allowEmergencyPause = this[K.allowEmergencyPause] ?: d.allowEmergencyPause,
             partnerLock = this[K.partnerLock] ?: d.partnerLock,
-            partnerEmergencyMinutes = this[K.partnerEmergencyMinutes] ?: d.partnerEmergencyMinutes,
+            partnerEmergencyMinutes = StrictModePolicy.clampPartnerEmergencyMinutes(this[K.partnerEmergencyMinutes] ?: d.partnerEmergencyMinutes),
             partnerRequestedAt = this[K.partnerRequestedAt] ?: d.partnerRequestedAt,
             enabledCategories = this[K.enabledCategories] ?: d.enabledCategories,
             enabledFeeds = this[K.enabledFeeds] ?: d.enabledFeeds,
@@ -191,7 +192,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setStrictEnabled(v: Boolean) = edit { it[K.strictEnabled] = v }
     suspend fun setUnlockMode(v: UnlockMode) = edit { it[K.unlockMode] = v.name; it[K.unlockRequestedAt] = 0L }
     suspend fun setCooldownMinutes(v: Int) = edit { it[K.cooldownMinutes] = v }
-    suspend fun setCommitmentUntil(v: Long) = edit { it[K.commitmentUntil] = v }
+    suspend fun setCommitmentUntil(v: Long) = edit { it[K.commitmentUntil] = StrictModePolicy.clampLockUntil(v, System.currentTimeMillis()) }
+
+    /** Shortens any lock left over from older versions to the two-day maximum. */
+    suspend fun capLongLocks(now: Long = System.currentTimeMillis()) = edit {
+        val cur = it[K.commitmentUntil] ?: 0L
+        if (cur > now + StrictModePolicy.MAX_LOCK_MS) it[K.commitmentUntil] = now + StrictModePolicy.MAX_LOCK_MS
+    }
     suspend fun setChallengeSentences(v: Int) = edit { it[K.challengeSentences] = v.coerceIn(5, 8) }
     suspend fun setCustomChallenge(v: String) = edit { it[K.customChallenge] = v }
     suspend fun setUnlockRequestedAt(v: Long) = edit { it[K.unlockRequestedAt] = v }
@@ -204,7 +211,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setGuardDateTime(v: Boolean) = edit { it[K.guardDateTime] = v }
     suspend fun setAllowEmergencyPause(v: Boolean) = edit { it[K.allowEmergencyPause] = v }
     suspend fun setPartnerLock(v: Boolean) = edit { it[K.partnerLock] = v; it[K.partnerRequestedAt] = 0L }
-    suspend fun setPartnerEmergencyMinutes(v: Int) = edit { it[K.partnerEmergencyMinutes] = v }
+    suspend fun setPartnerEmergencyMinutes(v: Int) = edit { it[K.partnerEmergencyMinutes] = StrictModePolicy.clampPartnerEmergencyMinutes(v) }
     suspend fun setPartnerRequestedAt(v: Long) = edit { it[K.partnerRequestedAt] = v }
     suspend fun setCategoryEnabled(id: String, enabled: Boolean) = edit {
         val cur = it[K.enabledCategories] ?: AppSettings().enabledCategories

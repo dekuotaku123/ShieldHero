@@ -85,8 +85,6 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     val c = LocalContainer.current
     val vm: BlocklistViewModel = viewModel(key = "blocklist") { BlocklistViewModel(c, initialProfileId) }
     LaunchedEffect(initialProfileId) { vm.profileId.value = initialProfileId }
-    val browsers by vm.browsers.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.loadBrowsers() }
     val rules by vm.rules.collectAsStateWithLifecycle()
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -100,11 +98,6 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     var showAllowlist by rememberSaveable { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var quotaRule by remember { mutableStateOf<RuleEntity?>(null) }
-    var showSafePicker by remember { mutableStateOf(false) }
-    var pendingSafe by remember { mutableStateOf<com.shieldhero.app.services.InstalledApp?>(null) }
-    val nowTick by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
-        while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) }
-    }
 
     val inProfile = rules.filter { it.profileId == profileId }
     fun matches(r: RuleEntity) = query.isBlank() || r.value.contains(query, true) || (r.label?.contains(query, true) == true)
@@ -156,43 +149,6 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
             when (tab) {
                 BlockTab.APPS -> {
                     appsSection(inProfile.filter { it.type == RuleType.APP && matches(it) }, c.installedApps, ::toggleRule, ::deleteRule) { quotaRule = it }
-                    item { SectionHeader("Safe apps") }
-                    item {
-                        Text(
-                            "Safe apps are never filtered: no blocking, page scanning or DNS filtering. A new safe app only takes effect after a 2-day cooldown, or immediately with an accountability partner's code.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        )
-                    }
-                    val safeEntries = com.shieldhero.app.domain.SafeApps.parse(settings?.safeApps ?: emptySet())
-                    items(safeEntries, key = { "safe_" + it.packageName }) { e ->
-                        val colors = com.shieldhero.app.ui.theme.LocalStatusColors.current
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("safe_app_row_${e.packageName}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            com.shieldhero.app.ui.common.AppIcon(e.packageName, c.installedApps)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(c.installedApps.label(e.packageName), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(e.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            val active = e.isActive(nowTick)
-                            com.shieldhero.app.ui.common.StatusPill(
-                                if (active) "Unfiltered" else "In " + com.shieldhero.app.ui.common.Format.duration(e.remainingMs(nowTick)),
-                                if (active) colors.warning else colors.focus,
-                            )
-                            IconButton(onClick = { vm.removeSafeApp(e.packageName) }, modifier = Modifier.testTag("safe_remove_${e.packageName}")) {
-                                Icon(Icons.Rounded.Delete, "Remove safe app")
-                            }
-                        }
-                    }
-                    item {
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { vm.loadApps(); showSafePicker = true },
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("safe_add"),
-                        ) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add safe app") }
-                    }
                 }
                 BlockTab.WEBSITES -> {
                     item {
@@ -214,77 +170,11 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                             )
                         }
                         item {
-                            SwitchRow(
-                                title = "SafeSearch · always on",
-                                subtitle = "Locked on for Google, Bing, DuckDuckGo, Yahoo and Brave Search in every supported browser. With the DNS filter on, Google and Bing are forced to safe mode at the network level too. It can't be turned off.",
-                                checked = true, enabled = false, onCheckedChange = {},
-                                tag = "safesearch_locked",
+                            Text(
+                                "Page scanning, SafeSearch, browser blocking, Reddit NSFW and Safe apps are in Settings → Web & app protection.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("protection_moved_hint"),
                             )
-                        }
-                        item {
-                            val adultOn = settings?.enabledCategories?.contains("adult") == true
-                            SwitchRow(
-                                title = "Scan page text for explicit content",
-                                subtitle = if (adultOn) "Blocks sites whose text is explicit even if no list knows them. Runs on your phone; detected sites are added to your blocklist."
-                                else "Turn on the Adult content category to use this.",
-                                checked = settings?.contentScan == true && adultOn,
-                                onCheckedChange = { v -> if (v) vm.setContentScan(true) else gate.protect("Turn off page scanning") { vm.setContentScan(false) } },
-                                tag = "content_scan_switch",
-                            )
-                        }
-                        if (settings?.contentScan == true) item {
-                            val current = settings?.contentSensitivity ?: com.shieldhero.app.domain.model.ContentSensitivity.BALANCED
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    com.shieldhero.app.domain.model.ContentSensitivity.entries.forEach { level ->
-                                        FilterChip(
-                                            selected = level == current,
-                                            onClick = {
-                                                // Making detection less strict is a weakening change: gate it.
-                                                if (level.ordinal >= current.ordinal) vm.setContentSensitivity(level)
-                                                else gate.protect("Lower scan sensitivity") { vm.setContentSensitivity(level) }
-                                            },
-                                            label = { Text(level.label) },
-                                            modifier = Modifier.testTag("sensitivity_${level.name}"),
-                                        )
-                                    }
-                                }
-                                Text(current.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        item { SectionHeader("Browsers") }
-                        item {
-                            SwitchRow(
-                                title = "Block browsers that can't be filtered",
-                                subtitle = "Browsers ShieldHero can't read would bypass website blocking, so they are blocked like apps.",
-                                checked = settings?.blockUnsupportedBrowsers == true,
-                                onCheckedChange = { v -> if (v) vm.setBlockUnsupportedBrowsers(true) else gate.protect("Allow unfiltered browsers") { vm.setBlockUnsupportedBrowsers(false) } },
-                                tag = "unsupported_browsers_switch",
-                            )
-                        }
-                        items(browsers, key = { "browser_" + it.packageName }) { b ->
-                            val colors = com.shieldhero.app.ui.theme.LocalStatusColors.current
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("browser_${b.packageName}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(b.label, style = MaterialTheme.typography.titleSmall)
-                                    Text(b.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                com.shieldhero.app.ui.common.StatusPill(
-                                    when {
-                                        b.supported -> "Filtered"
-                                        settings?.blockUnsupportedBrowsers == true -> "Blocked"
-                                        else -> "Not filtered"
-                                    },
-                                    when {
-                                        b.supported -> colors.success
-                                        settings?.blockUnsupportedBrowsers == true -> colors.warning
-                                        else -> colors.danger
-                                    },
-                                )
-                            }
                         }
                     }
                 }
@@ -329,17 +219,6 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                     }
                 }
                 BlockTab.FEEDS -> {
-                    item { SectionHeader("Reddit") }
-                    item {
-                        SwitchRow(
-                            title = "Hide NSFW posts and videos",
-                            subtitle = "In the Reddit app, scrolls past posts tagged NSFW and backs out of NSFW posts, videos and 18+ communities.",
-                            checked = settings?.redditNsfwGuard == true,
-                            onCheckedChange = { v -> if (v) vm.setRedditNsfwGuard(true) else gate.protect("Allow NSFW on Reddit") { vm.setRedditNsfwGuard(false) } },
-                            icon = Icons.Rounded.VideoLibrary,
-                            tag = "reddit_nsfw_switch",
-                        )
-                    }
                     item { SectionHeader("Short-video feeds") }
                     items(BuiltInFeeds.all, key = { it.id }) { feed ->
                         val on = settings?.enabledFeeds?.contains(feed.id) == true
@@ -389,78 +268,6 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                 null
             },
             onAddFeed = { pkg, id -> vm.addCustomFeed(pkg, id).also { if (it == null) showAdd = false } },
-        )
-    }
-
-    if (showSafePicker) {
-        val apps by vm.apps.collectAsStateWithLifecycle()
-        val existing = com.shieldhero.app.domain.SafeApps.parse(settings?.safeApps ?: emptySet()).map { it.packageName }.toSet()
-        var q by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showSafePicker = false },
-            title = { Text("Choose a safe app") },
-            text = {
-                Column {
-                    OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("Search apps") }, modifier = Modifier.fillMaxWidth().testTag("safe_search"))
-                    LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
-                        val list = apps.filter {
-                            com.shieldhero.app.domain.SafeApps.canBeSafe(it.packageName, vm.ownPackage) && it.packageName !in existing &&
-                                (q.isBlank() || it.label.contains(q, true) || it.packageName.contains(q, true))
-                        }
-                        items(list, key = { it.packageName }) { app ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { pendingSafe = app; showSafePicker = false }.padding(vertical = 8.dp).testTag("safe_pick_${app.packageName}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                com.shieldhero.app.ui.common.AppIcon(app.packageName, c.installedApps, 32.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showSafePicker = false }) { Text("Cancel") } },
-        )
-    }
-
-    pendingSafe?.let { app ->
-        val hasPartners by vm.hasPartners.collectAsStateWithLifecycle()
-        var code by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { pendingSafe = null },
-            title = { Text("Make ${app.label} a safe app?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${app.label} won't be filtered at all. To keep this from being an impulse decision, it takes effect after a 2-day cooldown.")
-                    if (hasPartners) {
-                        Text("Or ask your accountability partner for their code to approve it now.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(
-                            code, { code = it.uppercase().take(9); error = null }, singleLine = true, label = { Text("Partner code") },
-                            isError = error != null, supportingText = { error?.let { Text(it) } },
-                            modifier = Modifier.fillMaxWidth().testTag("safe_partner_code"),
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Row {
-                    if (hasPartners) {
-                        TextButton(
-                            onClick = { scope.launch { error = vm.requestSafeApp(app.packageName, code); if (error == null) pendingSafe = null } },
-                            enabled = code.count { it.isLetterOrDigit() } == 8,
-                            modifier = Modifier.testTag("safe_approve"),
-                        ) { Text("Approve now") }
-                    }
-                    Button(
-                        onClick = { scope.launch { vm.requestSafeApp(app.packageName, null); pendingSafe = null } },
-                        modifier = Modifier.testTag("safe_cooldown"),
-                    ) { Text("Start 2-day cooldown") }
-                }
-            },
-            dismissButton = { TextButton(onClick = { pendingSafe = null }) { Text("Cancel") } },
         )
     }
 

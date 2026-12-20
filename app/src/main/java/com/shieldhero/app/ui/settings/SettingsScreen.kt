@@ -118,6 +118,19 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val status = LocalStatusColors.current
+    // Web & app protection controls (shared with the blocklist logic).
+    val pvm: com.shieldhero.app.ui.blocklist.BlocklistViewModel = viewModel(key = "protection") {
+        com.shieldhero.app.ui.blocklist.BlocklistViewModel(c, com.shieldhero.app.domain.model.GLOBAL_PROFILE_ID)
+    }
+    val browsers by pvm.browsers.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        pvm.loadBrowsers()
+        onPauseOrDispose { }
+    }
+    var showSafePicker by remember { mutableStateOf(false) }
+    val nowTick by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+        while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) }
+    }
 
     var adminActive by remember { mutableStateOf(Permissions.isAdminActive(context)) }
     LifecycleResumeEffect(Unit) {
@@ -160,6 +173,9 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Text("Settings", style = MaterialTheme.typography.headlineLarge) }
+
+        // ---- Web & app protection (first, so it is easy to find) ---------------------------
+        protectionSection(s, pvm, browsers, c.installedApps, gate, nowTick) { pvm.loadApps(); showSafePicker = true }
 
         // ---- Strict mode -----------------------------------------------------------------
         item { SectionHeader("Strict Mode & anti-bypass") }
@@ -210,15 +226,14 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                             else "No active commitment",
                             style = MaterialTheme.typography.titleSmall, color = if (s.commitmentUntil > now) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         )
-                        Text("You can extend a commitment, never shorten it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("You can extend a commitment, never shorten it. The longest lock is 2 days.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            items(listOf(1 to "1 h", 6 to "6 h", 24 to "1 day", 72 to "3 days", 168 to "1 week", 720 to "30 days")) { (h, label) ->
+                            items(listOf(1 to "1 h", 6 to "6 h", 12 to "12 h", 24 to "1 day", 48 to "2 days")) { (h, label) ->
                                 AssistChip(onClick = {
                                     val target = System.currentTimeMillis() + h * 3_600_000L
                                     if (target > s.commitmentUntil) vm.setCommitmentUntil(target)
                                 }, label = { Text(label) })
                             }
-                            item { AssistChip(onClick = { showDate = true }, label = { Text("Pick date") }) }
                         }
                     }
                 }
@@ -244,7 +259,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 SwitchRow(
                     "Settings tamper guard", s.tamperGuard,
                     { on -> if (on) vm.setTamperGuard(true) else gate.protect("Disable tamper guard") { vm.setTamperGuard(false) } },
-                    subtitle = "While strict, block App info, Force stop, Accessibility toggle-off and device-admin removal for ShieldHero",
+                    subtitle = "While Strict Mode is on, or protection and uninstall protection are both on, covers App info, Force stop, Accessibility toggle-off and device-admin removal for ShieldHero and backs out",
                     icon = Icons.Rounded.HealthAndSafety,
                 )
                 SwitchRow(
@@ -287,7 +302,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     Column {
                         Text("Emergency cooldown: ${Format.minutesLabel(s.partnerEmergencyMinutes)}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                         Slider(
-                            value = s.partnerEmergencyMinutes / 60f, valueRange = 1f..72f,
+                            value = s.partnerEmergencyMinutes / 60f, valueRange = 1f..48f,
                             onValueChange = { h ->
                                 val v = h.toInt().coerceAtLeast(1) * 60
                                 if (v >= s.partnerEmergencyMinutes) vm.setPartnerEmergencyMinutes(v)
@@ -456,6 +471,8 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         )
     }
 
+    SafeAppDialogs(show = showSafePicker, onDismiss = { showSafePicker = false }, s = s, vm = pvm, repo = c.installedApps)
+
     if (showDate) {
         val state = rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis() + 86_400_000L)
         DatePickerDialog(
@@ -464,7 +481,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { picked ->
                         val end = picked + 86_399_000L // end of that day (UTC date from picker)
-                        if (end > s.commitmentUntil && end > System.currentTimeMillis()) vm.setCommitmentUntil(end)
+                        if (end > s.commitmentUntil && end > System.currentTimeMillis()) vm.setCommitmentUntil(com.shieldhero.app.domain.StrictModePolicy.clampLockUntil(end, System.currentTimeMillis()))
                     }
                     showDate = false
                 }) { Text("Lock until then") }
