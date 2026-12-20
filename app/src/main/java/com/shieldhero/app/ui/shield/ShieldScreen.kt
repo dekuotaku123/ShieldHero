@@ -141,7 +141,9 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
     }
     var missing by remember { mutableStateOf(emptyList<SetupItem>()) }
     LifecycleResumeEffect(Unit) {
-        missing = SetupItem.entries.filter { it.required && !Permissions.isGranted(context, it) }
+        missing = Permissions.applicableItems().filter {
+            (it.required || it == SetupItem.AUTOSTART) && !Permissions.isGranted(context, it)
+        }
         onPauseOrDispose { }
     }
 

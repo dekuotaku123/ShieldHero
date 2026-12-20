@@ -97,6 +97,9 @@ class ShieldUiTest {
         rule.onNode(hasTestTag("status_ACCESSIBILITY"), useUnmergedTree = true).assert(hasAnyDescendant(hasText(accessibilityExpected)))
         rule.onNodeWithTag("onboarding").performScrollToNode(hasTestTag("status_NOTIFICATIONS"))
         rule.onNode(hasTestTag("status_NOTIFICATIONS"), useUnmergedTree = true).assert(hasAnyDescendant(hasText("Active")))
+        // Xiaomi-only step: present exactly when the device is a Xiaomi/Redmi/POCO.
+        val xiaomiCards = rule.onAllNodes(hasTestTag("setup_card_AUTOSTART")).fetchSemanticsNodes().size
+        if (!com.shieldhero.app.services.XiaomiAutostart.isXiaomi()) assertEquals(0, xiaomiCards)
         rule.onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding_done"))
         rule.onNodeWithTag("onboarding_done").performClick()
         waitFor("screen_shield")

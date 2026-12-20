@@ -153,7 +153,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != pkg) return
 
-        if (pkg in BuiltInLists.settingsPackages && settings.tamperGuard && now >= settings.unlockedUntil && engine.isStrictActive(now)) {
+        if (pkg in BuiltInLists.settingsPackages && settings.tamperGuard && now >= settings.unlockedUntil && now >= settingsGraceUntil && engine.isStrictActive(now)) {
             checkTamper(root, settings.guardDateTime)
             return
         }
@@ -404,5 +404,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         const val AUTO_LABEL = "Auto-detected: explicit page text"
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
+
+        /** Set when ShieldHero itself opens a system screen (e.g. Xiaomi Autostart) so the tamper guard lets it through briefly. */
+        @Volatile var settingsGraceUntil = 0L
     }
 }

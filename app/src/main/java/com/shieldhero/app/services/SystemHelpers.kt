@@ -29,6 +29,69 @@ enum class SetupItem(val title: String, val description: String, val required: B
     DEVICE_ADMIN("Uninstall protection", "Device administrator: ShieldHero can't be uninstalled until this is turned off.", false),
     BATTERY("Ignore battery optimisation", "Keeps protection alive in the background on aggressive phones.", false),
     VPN("DNS filter (local VPN)", "Optional on-device DNS filter that blocks domains in every app. No traffic leaves your phone through us.", false),
+    AUTOSTART(
+        "Autostart (Xiaomi)",
+        "MIUI / HyperOS won't restart ShieldHero after a reboot or when it is cleared from memory unless Autostart is on. " +
+            "Turn it on for ShieldHero. Tip: also lock ShieldHero in Recents (long-press its card → lock).",
+        false,
+    ),
+}
+
+/**
+ * Xiaomi (MIUI / HyperOS, incl. Redmi and POCO) has its own "Autostart" switch outside Android's
+ * permission model. Its state is a hidden app-op (10008); where reading it is blocked we fall
+ * back to the user confirming they switched it on.
+ */
+object XiaomiAutostart {
+    enum class State { ALLOWED, DENIED, UNKNOWN }
+
+    private const val OP_AUTO_START = 10008
+    private const val PREFS = "xiaomi_autostart"
+    private const val KEY_CONFIRMED = "confirmed"
+
+    fun isXiaomi(): Boolean =
+        (Build.MANUFACTURER ?: "").equals("Xiaomi", true) || (Build.BRAND ?: "").lowercase() in setOf("xiaomi", "redmi", "poco")
+
+    fun state(context: Context): State {
+        if (!isXiaomi()) return State.ALLOWED
+        return try {
+            val ops = context.getSystemService(AppOpsManager::class.java)
+            val m = AppOpsManager::class.java.getMethod(
+                "checkOpNoThrow", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java,
+            )
+            when (m.invoke(ops, OP_AUTO_START, Process.myUid(), context.packageName) as Int) {
+                AppOpsManager.MODE_ALLOWED -> State.ALLOWED
+                AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED -> State.DENIED
+                else -> State.UNKNOWN
+            }
+        } catch (_: Throwable) {
+            State.UNKNOWN
+        }
+    }
+
+    fun isConfirmed(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CONFIRMED, false)
+
+    fun setConfirmed(context: Context, v: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CONFIRMED, v).apply()
+
+    fun isEnabled(context: Context): Boolean = when (state(context)) {
+        State.ALLOWED -> true
+        State.DENIED -> false
+        State.UNKNOWN -> isConfirmed(context)
+    }
+
+    /** Autostart manager screen; falls back across MIUI versions, then to App info. */
+    fun intents(context: Context): List<Intent> = listOf(
+        Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+        Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+        Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity"))
+            .putExtra("extra_pkgname", context.packageName),
+        Permissions.appDetailsIntent(context),
+    ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    fun bestIntent(context: Context): Intent =
+        intents(context).firstOrNull { context.packageManager.resolveActivity(it, 0) != null } ?: Permissions.appDetailsIntent(context)
 }
 
 object Permissions {
@@ -40,7 +103,12 @@ object Permissions {
         SetupItem.DEVICE_ADMIN -> isAdminActive(context)
         SetupItem.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
         SetupItem.VPN -> VpnService.prepare(context) == null
+        SetupItem.AUTOSTART -> XiaomiAutostart.isEnabled(context)
     }
+
+    /** Setup items that apply to this phone (Autostart only exists on Xiaomi). */
+    fun applicableItems(): List<SetupItem> =
+        SetupItem.entries.filter { it != SetupItem.AUTOSTART || XiaomiAutostart.isXiaomi() }
 
     fun isAccessibilityEnabled(context: Context): Boolean {
         val expected = ComponentName(context, ShieldAccessibilityService::class.java)
@@ -78,6 +146,7 @@ object Permissions {
             @Suppress("BatteryLife")
             SetupItem.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
             SetupItem.VPN -> VpnService.prepare(context)
+            SetupItem.AUTOSTART -> XiaomiAutostart.bestIntent(context)
         }
     }
 

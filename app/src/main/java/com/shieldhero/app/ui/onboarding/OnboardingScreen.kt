@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -65,6 +66,7 @@ fun SetupItem.icon(): ImageVector = when (this) {
     SetupItem.DEVICE_ADMIN -> Icons.Rounded.AdminPanelSettings
     SetupItem.BATTERY -> Icons.Rounded.BatteryChargingFull
     SetupItem.VPN -> Icons.Rounded.VpnLock
+    SetupItem.AUTOSTART -> Icons.Rounded.RestartAlt
 }
 
 /** Permission wizard (first launch) and Permission Diagnostics (from Settings / dashboard). */
@@ -74,10 +76,10 @@ fun OnboardingScreen(isWizard: Boolean, onDone: () -> Unit) {
     val container = LocalContainer.current
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
-    var statuses by remember { mutableStateOf(SetupItem.entries.associateWith { Permissions.isGranted(context, it) }) }
+    var statuses by remember { mutableStateOf(Permissions.applicableItems().associateWith { Permissions.isGranted(context, it) }) }
 
     LifecycleResumeEffect(refresh) {
-        statuses = SetupItem.entries.associateWith { Permissions.isGranted(context, it) }
+        statuses = Permissions.applicableItems().associateWith { Permissions.isGranted(context, it) }
         onPauseOrDispose { }
     }
 
@@ -102,12 +104,20 @@ fun OnboardingScreen(isWizard: Boolean, onDone: () -> Unit) {
                     refresh++
                 } else vpnLauncher.launch(intent)
             }
+            item == SetupItem.AUTOSTART -> {
+                com.shieldhero.app.services.ShieldAccessibilityService.settingsGraceUntil = System.currentTimeMillis() + 90_000
+                // Some MIUI builds don't export a screen; try each known one, then App info.
+                val opened = com.shieldhero.app.services.XiaomiAutostart.intents(context).any { intent ->
+                    runCatching { settingsLauncher.launch(intent) }.isSuccess
+                }
+                if (!opened) refresh++
+            }
             else -> Permissions.settingsIntent(context, item)?.let { runCatching { settingsLauncher.launch(it) } }
         }
     }
 
-    val required = SetupItem.entries.filter { it.required }
-    val doneCount = SetupItem.entries.count { statuses[it] == true }
+    val required = Permissions.applicableItems().filter { it.required }
+    val doneCount = Permissions.applicableItems().count { statuses[it] == true }
     val requiredDone = required.all { statuses[it] == true }
     val status = LocalStatusColors.current
 
@@ -127,11 +137,11 @@ fun OnboardingScreen(isWizard: Boolean, onDone: () -> Unit) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Spacer(Modifier.height(16.dp))
-                LinearProgressIndicator(progress = { doneCount / SetupItem.entries.size.toFloat() }, modifier = Modifier.fillMaxWidth())
-                Text("$doneCount of ${SetupItem.entries.size} ready", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                LinearProgressIndicator(progress = { doneCount / Permissions.applicableItems().size.toFloat() }, modifier = Modifier.fillMaxWidth())
+                Text("$doneCount of ${Permissions.applicableItems().size} ready", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
             }
         }
-        items(SetupItem.entries, key = { it.name }) { item ->
+        items(Permissions.applicableItems(), key = { it.name }) { item ->
             val granted = statuses[item] == true
             BentoCard(Modifier.fillMaxWidth().testTag("setup_card_${item.name}")) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -164,6 +174,15 @@ fun OnboardingScreen(isWizard: Boolean, onDone: () -> Unit) {
                         }
                         FilledTonalButton(onClick = { open(item) }, modifier = Modifier.padding(top = 8.dp).testTag("setup_button_${item.name}")) {
                             Text(if (item == SetupItem.VPN) "Turn on DNS filter" else "Open settings")
+                        }
+                        if (item == SetupItem.AUTOSTART &&
+                            com.shieldhero.app.services.XiaomiAutostart.state(context) == com.shieldhero.app.services.XiaomiAutostart.State.UNKNOWN
+                        ) {
+                            // This MIUI build hides the switch's state from apps: let the user confirm.
+                            TextButton(
+                                onClick = { com.shieldhero.app.services.XiaomiAutostart.setConfirmed(context, true); refresh++ },
+                                modifier = Modifier.testTag("autostart_confirm"),
+                            ) { Text("I've turned Autostart on") }
                         }
                     }
                 }
