@@ -1,0 +1,186 @@
+﻿package com.shieldhero.app
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.shieldhero.app.di.AppContainer
+import com.shieldhero.app.domain.model.RuleType
+import com.shieldhero.app.domain.model.UnlockMode
+import com.shieldhero.app.ui.navigation.Routes
+import com.shieldhero.app.ui.navigation.ShieldRoot
+import com.shieldhero.app.ui.theme.ShieldTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class ShieldUiTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** Isolated container: in-memory DB and throw-away preference files. */
+    private val container = AppContainer(
+        InstrumentationRegistry.getInstrumentation().targetContext,
+        dbName = null,
+        prefsFile = "ui_${UUID.randomUUID()}",
+        secureFile = "ui_secure_${UUID.randomUUID()}",
+    )
+
+    private fun launch(onboardingDone: Boolean = true, setup: suspend () -> Unit = {}) {
+        runBlocking {
+            container.settings.setOnboardingDone(onboardingDone)
+            setup()
+        }
+        rule.setContent {
+            val s by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
+            s?.let { ShieldTheme(it.themeMode, it.dynamicColor, it.accent) { ShieldRoot(container, it) } }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun waitFor(tag: String) = rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+    private fun gone(tag: String) = rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isEmpty() }
+    private fun tab(route: String) { rule.onNodeWithTag("tab_$route").performClick(); waitFor("screen_$route") }
+
+    @Test fun allFiveDestinationsRender() {
+        launch()
+        waitFor("screen_shield")
+        listOf(Routes.BLOCKLIST, Routes.FOCUS, Routes.INSIGHTS, Routes.SETTINGS, Routes.SHIELD).forEach { tab(it) }
+        assertEquals(5, Routes.tabs.size)
+    }
+
+    @Test fun noPaywallAnywhere() {
+        val forbidden = listOf("premium", "upgrade", "subscribe", "paywall", "free trial", "go pro", "unlock pro")
+        Routes.all.forEach { r -> forbidden.forEach { assertFalse("route $r", r.contains(it, ignoreCase = true)) } }
+        launch()
+        listOf(Routes.SHIELD, Routes.BLOCKLIST, Routes.FOCUS, Routes.INSIGHTS, Routes.SETTINGS).forEach { route ->
+            tab(route)
+            forbidden.forEach { word ->
+                assertTrue("'$word' on $route", rule.onAllNodes(hasText(word, substring = true, ignoreCase = true)).fetchSemanticsNodes().isEmpty())
+            }
+        }
+    }
+
+    @Test fun onboardingCardsReflectPermissionState() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val accessibilityExpected = if (com.shieldhero.app.services.Permissions.isGranted(ctx, com.shieldhero.app.services.SetupItem.ACCESSIBILITY)) "Active" else "Needs setup"
+        launch(onboardingDone = false)
+        waitFor("onboarding")
+        rule.onNode(hasTestTag("status_ACCESSIBILITY"), useUnmergedTree = true).assert(hasAnyDescendant(hasText(accessibilityExpected)))
+        rule.onNodeWithTag("onboarding").performScrollToNode(hasTestTag("status_NOTIFICATIONS"))
+        rule.onNode(hasTestTag("status_NOTIFICATIONS"), useUnmergedTree = true).assert(hasAnyDescendant(hasText("Active")))
+        rule.onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding_done"))
+        rule.onNodeWithTag("onboarding_done").performClick()
+        waitFor("screen_shield")
+        assertTrue(runBlocking { container.settings.current().onboardingDone })
+    }
+
+    @Test fun addSearchToggleDeleteDomain() {
+        launch()
+        tab(Routes.BLOCKLIST)
+        rule.onNodeWithTag("blocklist_tab_WEBSITES").performClick()
+        rule.onNodeWithTag("add_fab").performClick()
+        waitFor("add_input")
+        rule.onNodeWithTag("add_input").performTextInput("https://www.example-test.com/path")
+        rule.onNodeWithTag("add_confirm").performClick()
+        waitFor("rule_row_example-test.com")
+        assertEquals(listOf("example-test.com"), runBlocking { container.db.ruleDao().getAll().filter { it.type == RuleType.DOMAIN }.map { it.value } })
+
+        rule.onNodeWithTag("search_field").performTextInput("zzz")
+        gone("rule_row_example-test.com")
+        rule.onNodeWithTag("search_field").performTextClearance()
+        rule.onNodeWithTag("search_field").performTextInput("example")
+        waitFor("rule_row_example-test.com")
+
+        rule.onNodeWithTag("rule_toggle_example-test.com").performClick()
+        rule.waitUntil(10_000) { runBlocking { container.db.ruleDao().getAll().single().enabled.not() } }
+
+        rule.onNodeWithTag("rule_delete_example-test.com").performClick()
+        gone("rule_row_example-test.com")
+        assertTrue(runBlocking { container.db.ruleDao().getAll().isEmpty() })
+    }
+
+    @Test fun addAndDeleteKeyword() {
+        launch()
+        tab(Routes.BLOCKLIST)
+        rule.onNodeWithTag("blocklist_tab_KEYWORDS").performClick()
+        rule.onNodeWithTag("add_fab").performClick()
+        waitFor("add_input")
+        rule.onNodeWithTag("add_input").performTextInput("gambling")
+        rule.onNodeWithTag("add_confirm").performClick()
+        waitFor("rule_row_gambling")
+        assertEquals(RuleType.KEYWORD, runBlocking { container.db.ruleDao().getAll().single().type })
+        rule.onNodeWithTag("rule_delete_gambling").performClick()
+        gone("rule_row_gambling")
+    }
+
+    @Test fun createProfile() {
+        launch()
+        tab(Routes.FOCUS)
+        rule.onNodeWithTag("screen_focus").performScrollToNode(hasTestTag("new_profile"))
+        rule.onNodeWithTag("new_profile").performClick()
+        rule.onNodeWithTag("profile_name_input").performTextInput("Deep Work")
+        rule.onNodeWithTag("profile_create").performClick()
+        rule.onNodeWithTag("screen_focus").performScrollToNode(hasTestTag("profile_card_Deep Work"))
+        rule.onNodeWithTag("profile_card_Deep Work").assertIsDisplayed()
+        assertEquals("Deep Work", runBlocking { container.db.profileDao().getAll().single().name })
+    }
+
+    @Test fun strictChallengeBlocksDeactivationUntilSatisfied() {
+        launch {
+            container.settings.setStrictEnabled(true)
+            container.settings.setUnlockMode(UnlockMode.CHALLENGE)
+            container.settings.setChallengeSentences(1)
+        }
+        waitFor("screen_shield")
+        rule.onNodeWithTag("screen_shield").performScrollToNode(hasTestTag("protection_switch"))
+        rule.onNodeWithTag("protection_switch").performClick()
+        waitFor("unlock_dialog")
+        // Still protected while the dialog is up.
+        assertTrue(runBlocking { container.settings.current().protectionEnabled })
+        waitFor("challenge_text")
+        rule.waitUntil(10_000) { challengeText().isNotBlank() }
+        assertTrue("challenge must be at least 5 lines", challengeText().lines().count { it.isNotBlank() } >= 5)
+        rule.onNodeWithTag("unlock_confirm").assertIsNotEnabled()
+        rule.onNodeWithTag("challenge_input").performTextInput("wrong text")
+        rule.onNodeWithTag("unlock_confirm").assertIsNotEnabled()
+        assertTrue(runBlocking { container.settings.current().protectionEnabled })
+
+        rule.onNodeWithTag("challenge_input").performTextClearance()
+        rule.onNodeWithTag("challenge_input").performTextInput(challengeText())
+        rule.onNodeWithTag("unlock_confirm").assertIsEnabled().performClick()
+        rule.waitUntil(10_000) { runBlocking { !container.settings.current().protectionEnabled } }
+        gone("unlock_dialog")
+    }
+
+    private fun challengeText(): String =
+        rule.onNodeWithTag("challenge_text").fetchSemanticsNode().config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString("") { it.text }
+}

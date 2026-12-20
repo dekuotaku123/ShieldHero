@@ -1,0 +1,210 @@
+package com.shieldhero.app.services
+
+import android.app.AppOpsManager
+import android.app.admin.DevicePolicyManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.os.PowerManager
+import android.os.Process
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
+
+/** The permissions / special accesses the onboarding wizard walks through. */
+enum class SetupItem(val title: String, val description: String, val required: Boolean) {
+    ACCESSIBILITY("Accessibility service", "Reads browser URL bars, detects blocked apps and short-video feeds, and guards Settings against bypasses.", true),
+    OVERLAY("Draw over other apps", "Shows the block screen on top of blocked apps and sites.", true),
+    NOTIFICATIONS("Notifications", "Live focus timer, schedule alerts and streak milestones.", true),
+    USAGE("Usage access", "Needed for per-app daily time limits and screen-time insights.", false),
+    DEVICE_ADMIN("Uninstall protection", "Device administrator: ShieldHero can't be uninstalled until this is turned off.", false),
+    BATTERY("Ignore battery optimisation", "Keeps protection alive in the background on aggressive phones.", false),
+    VPN("DNS filter (local VPN)", "Optional on-device DNS filter that blocks domains in every app. No traffic leaves your phone through us.", false),
+}
+
+object Permissions {
+    fun isGranted(context: Context, item: SetupItem): Boolean = when (item) {
+        SetupItem.ACCESSIBILITY -> isAccessibilityEnabled(context)
+        SetupItem.OVERLAY -> Settings.canDrawOverlays(context)
+        SetupItem.NOTIFICATIONS -> NotificationManagerCompat.from(context).areNotificationsEnabled()
+        SetupItem.USAGE -> hasUsageAccess(context)
+        SetupItem.DEVICE_ADMIN -> isAdminActive(context)
+        SetupItem.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+        SetupItem.VPN -> VpnService.prepare(context) == null
+    }
+
+    fun isAccessibilityEnabled(context: Context): Boolean {
+        val expected = ComponentName(context, ShieldAccessibilityService::class.java)
+        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == expected }
+    }
+
+    fun hasUsageAccess(context: Context): Boolean {
+        val ops = context.getSystemService(AppOpsManager::class.java)
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    fun adminComponent(context: Context) = ComponentName(context, ShieldDeviceAdminReceiver::class.java)
+
+    fun isAdminActive(context: Context): Boolean =
+        context.getSystemService(DevicePolicyManager::class.java).isAdminActive(adminComponent(context))
+
+    /** Intent that opens the right Settings screen. VPN and notifications (33+) are handled by the caller. */
+    fun settingsIntent(context: Context, item: SetupItem): Intent? {
+        val pkgUri = Uri.parse("package:${context.packageName}")
+        return when (item) {
+            SetupItem.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            SetupItem.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri)
+            SetupItem.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            SetupItem.USAGE -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            SetupItem.DEVICE_ADMIN -> Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent(context))
+                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Prevents ShieldHero from being uninstalled on impulse.")
+            @Suppress("BatteryLife")
+            SetupItem.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
+            SetupItem.VPN -> VpnService.prepare(context)
+        }
+    }
+
+    fun appDetailsIntent(context: Context) =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+}
+
+data class InstalledApp(
+    val packageName: String,
+    val label: String,
+    val category: AppCategory,
+)
+
+enum class AppCategory(val label: String) { ALL("All"), SOCIAL("Social"), VIDEO("Video"), GAMES("Games"), BROWSERS("Browsers"), OTHER("Other") }
+
+class InstalledAppsRepository(private val context: Context) {
+    @Volatile private var cache: List<InstalledApp>? = null
+    private val labelCache = ConcurrentHashMap<String, String>()
+
+    fun launchableApps(refresh: Boolean = false): List<InstalledApp> {
+        if (!refresh) cache?.let { return it }
+        val pm = context.packageManager
+        val browsers = pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")), PackageManager.MATCH_ALL)
+            .map { it.activityInfo.packageName }.toSet()
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }
+            .filter { it.packageName != context.packageName }
+            .map { info ->
+                val label = info.loadLabel(pm).toString()
+                labelCache[info.packageName] = label
+                InstalledApp(info.packageName, label, categorize(info, browsers))
+            }
+            .sortedBy { it.label.lowercase() }
+        cache = apps
+        return apps
+    }
+
+    @Volatile private var browserCache: Pair<Long, Set<String>>? = null
+
+    /**
+     * Installed apps that open *arbitrary* web links, i.e. real browsers. Cached for a minute
+     * so it is cheap to call on every foreground-app change.
+     */
+    fun browserPackages(now: Long = System.currentTimeMillis()): Set<String> {
+        browserCache?.let { (at, set) -> if (now - at < 60_000) return set }
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val set = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            .map { it.activityInfo.packageName }
+            .filter { it != context.packageName && it !in com.shieldhero.app.domain.BuiltInLists.browserExemptPackages }
+            .toSet()
+        browserCache = now to set
+        return set
+    }
+
+    fun label(packageName: String): String = labelCache.getOrPut(packageName) {
+        try {
+            val pm = context.packageManager
+            pm.getApplicationInfo(packageName, 0).loadLabel(pm).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            packageName
+        }
+    }
+
+    fun icon(packageName: String) = try {
+        context.packageManager.getApplicationIcon(packageName)
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    private fun categorize(info: ApplicationInfo, browsers: Set<String>): AppCategory {
+        if (info.packageName in browsers) return AppCategory.BROWSERS
+        return when (info.category) {
+            ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
+            ApplicationInfo.CATEGORY_VIDEO -> AppCategory.VIDEO
+            ApplicationInfo.CATEGORY_GAME -> AppCategory.GAMES
+            else -> when {
+                info.packageName in KNOWN_SOCIAL -> AppCategory.SOCIAL
+                info.packageName in KNOWN_VIDEO -> AppCategory.VIDEO
+                else -> AppCategory.OTHER
+            }
+        }
+    }
+
+    private companion object {
+        val KNOWN_SOCIAL = setOf(
+            "com.instagram.android", "com.facebook.katana", "com.twitter.android", "com.snapchat.android",
+            "com.reddit.frontpage", "com.zhiliaoapp.musically", "com.pinterest", "com.instagram.barcelona", "com.facebook.orca",
+        )
+        val KNOWN_VIDEO = setOf("com.google.android.youtube", "com.netflix.mediaclient", "tv.twitch.android.app", "in.startv.hotstar", "com.amazon.avod.thirdpartyclient")
+    }
+}
+
+/** Foreground time per app today, computed from usage events (includes the running session). */
+class UsageTracker(private val context: Context) {
+    private data class Cached(val at: Long, val minutes: Int)
+    private val cache = ConcurrentHashMap<String, Cached>()
+
+    fun minutesToday(packageName: String, now: Long = System.currentTimeMillis()): Int {
+        cache[packageName]?.let { if (now - it.at < 30_000) return it.minutes }
+        val minutes = (foregroundMsToday(now)[packageName] ?: 0L) / 60_000
+        cache[packageName] = Cached(now, minutes.toInt())
+        return minutes.toInt()
+    }
+
+    /** Map of package -> foreground milliseconds since local midnight. Empty without usage access. */
+    fun foregroundMsToday(now: Long = System.currentTimeMillis()): Map<String, Long> {
+        if (!Permissions.hasUsageAccess(context)) return emptyMap()
+        val usm = context.getSystemService(UsageStatsManager::class.java)
+        val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val events = usm.queryEvents(start, now)
+        val totals = HashMap<String, Long>()
+        val resumedAt = HashMap<String, Long>()
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            when (e.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> resumedAt[e.packageName] = e.timeStamp
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val s = resumedAt.remove(e.packageName) ?: continue
+                    totals[e.packageName] = (totals[e.packageName] ?: 0L) + (e.timeStamp - s)
+                }
+            }
+        }
+        resumedAt.forEach { (pkg, s) -> totals[pkg] = (totals[pkg] ?: 0L) + (now - s) }
+        return totals
+    }
+}

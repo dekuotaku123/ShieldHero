@@ -1,0 +1,264 @@
+package com.shieldhero.app.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
+import com.shieldhero.app.domain.model.AccentPreset
+import com.shieldhero.app.domain.model.ContentSensitivity
+import com.shieldhero.app.domain.model.ThemeMode
+import com.shieldhero.app.domain.model.UnlockMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+data class AppSettings(
+    val onboardingDone: Boolean = false,
+    val protectionEnabled: Boolean = true,
+    val pausedUntil: Long = 0,
+    // Strict mode
+    val strictEnabled: Boolean = false,
+    val unlockMode: UnlockMode = UnlockMode.INSTANT,
+    val cooldownMinutes: Int = 15,
+    val commitmentUntil: Long = 0,
+    val challengeSentences: Int = com.shieldhero.app.domain.StrictModePolicy.DEFAULT_CHALLENGE_LINES,
+    val customChallenge: String = "",
+    val unlockRequestedAt: Long = 0,
+    val unlockedUntil: Long = 0,
+    val tamperGuard: Boolean = true,
+    val guardDateTime: Boolean = false,
+    val allowEmergencyPause: Boolean = true,
+    // Partner
+    val partnerLock: Boolean = false,
+    val partnerEmergencyMinutes: Int = 24 * 60,
+    val partnerRequestedAt: Long = 0,
+    // Blocking content
+    val enabledCategories: Set<String> = setOf("adult"),
+    val enabledFeeds: Set<String> = emptySet(),
+    /** Kept for backup compatibility only: SafeSearch is always enforced. */
+    val safeSearch: Boolean = true,
+    /** Scan visible page text in browsers for explicit content (needs the adult category). */
+    val contentScan: Boolean = true,
+    val contentSensitivity: ContentSensitivity = ContentSensitivity.BALANCED,
+    /** Block browsers whose URL bar ShieldHero can't read (they would bypass website filtering). */
+    val blockUnsupportedBrowsers: Boolean = true,
+    /** Skip NSFW-tagged posts/videos and 18+ gates in the Reddit app. */
+    val redditNsfwGuard: Boolean = true,
+    /** Safe apps as "package|activeAtMillis" (see SafeApps). */
+    val safeApps: Set<String> = emptySet(),
+    val vpnEnabled: Boolean = false,
+    val upstreamDns: String = "1.1.1.1",
+    // Appearance
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = false,
+    val accent: AccentPreset = AccentPreset.SUNNY,
+    // Security
+    val appLock: Boolean = false,
+    val biometric: Boolean = false,
+    val disguiseNotifications: Boolean = false,
+    val customMessage: String = "",
+    // Focus session (persisted so it survives process death and reboot)
+    val focusStartedAt: Long = 0,
+    val focusEndsAt: Long = 0,
+    val focusPlannedMinutes: Int = 0,
+    val focusProfileId: Long = -1,
+    val focusPausedRemainingMs: Long = 0,
+    // Workers
+    val lastScheduleProfiles: Set<String> = emptySet(),
+) {
+    fun isPaused(now: Long) = now < pausedUntil
+    fun protectionActive(now: Long) = protectionEnabled && !isPaused(now)
+    fun focusRunning(now: Long) = focusEndsAt > now && focusPausedRemainingMs == 0L
+    fun focusPaused() = focusPausedRemainingMs > 0
+    fun hasFocusSession(now: Long) = focusRunning(now) || focusPaused()
+}
+
+/** DataStore-backed settings. One instance per file name (DataStore requires a single owner). */
+class SettingsRepository(private val dataStore: DataStore<Preferences>) {
+
+    private object K {
+        val onboardingDone = booleanPreferencesKey("onboarding_done")
+        val protectionEnabled = booleanPreferencesKey("protection_enabled")
+        val pausedUntil = longPreferencesKey("paused_until")
+        val strictEnabled = booleanPreferencesKey("strict_enabled")
+        val unlockMode = stringPreferencesKey("unlock_mode")
+        val cooldownMinutes = intPreferencesKey("cooldown_minutes")
+        val commitmentUntil = longPreferencesKey("commitment_until")
+        val challengeSentences = intPreferencesKey("challenge_sentences")
+        val customChallenge = stringPreferencesKey("custom_challenge")
+        val unlockRequestedAt = longPreferencesKey("unlock_requested_at")
+        val unlockedUntil = longPreferencesKey("unlocked_until")
+        val tamperGuard = booleanPreferencesKey("tamper_guard")
+        val guardDateTime = booleanPreferencesKey("guard_date_time")
+        val allowEmergencyPause = booleanPreferencesKey("allow_emergency_pause")
+        val partnerLock = booleanPreferencesKey("partner_lock")
+        val partnerEmergencyMinutes = intPreferencesKey("partner_emergency_minutes")
+        val partnerRequestedAt = longPreferencesKey("partner_requested_at")
+        val enabledCategories = stringSetPreferencesKey("enabled_categories")
+        val enabledFeeds = stringSetPreferencesKey("enabled_feeds")
+        val safeSearch = booleanPreferencesKey("safe_search")
+        val contentScan = booleanPreferencesKey("content_scan")
+        val contentSensitivity = stringPreferencesKey("content_sensitivity")
+        val blockUnsupportedBrowsers = booleanPreferencesKey("block_unsupported_browsers")
+        val redditNsfwGuard = booleanPreferencesKey("reddit_nsfw_guard")
+        val safeApps = stringSetPreferencesKey("safe_apps")
+        val vpnEnabled = booleanPreferencesKey("vpn_enabled")
+        val upstreamDns = stringPreferencesKey("upstream_dns")
+        val themeMode = stringPreferencesKey("theme_mode")
+        val dynamicColor = booleanPreferencesKey("dynamic_color")
+        val accent = stringPreferencesKey("accent")
+        val appLock = booleanPreferencesKey("app_lock")
+        val biometric = booleanPreferencesKey("biometric")
+        val disguise = booleanPreferencesKey("disguise_notifications")
+        val customMessage = stringPreferencesKey("custom_message")
+        val focusStartedAt = longPreferencesKey("focus_started_at")
+        val focusEndsAt = longPreferencesKey("focus_ends_at")
+        val focusPlanned = intPreferencesKey("focus_planned")
+        val focusProfileId = longPreferencesKey("focus_profile_id")
+        val focusPausedRemaining = longPreferencesKey("focus_paused_remaining")
+        val lastScheduleProfiles = stringSetPreferencesKey("last_schedule_profiles")
+    }
+
+    val settings: Flow<AppSettings> = dataStore.data.map { it.toSettings() }
+
+    suspend fun current(): AppSettings = settings.first()
+
+    private fun Preferences.toSettings(): AppSettings {
+        val d = AppSettings()
+        return AppSettings(
+            onboardingDone = this[K.onboardingDone] ?: d.onboardingDone,
+            protectionEnabled = this[K.protectionEnabled] ?: d.protectionEnabled,
+            pausedUntil = this[K.pausedUntil] ?: d.pausedUntil,
+            strictEnabled = this[K.strictEnabled] ?: d.strictEnabled,
+            unlockMode = enumOr(this[K.unlockMode], d.unlockMode),
+            cooldownMinutes = this[K.cooldownMinutes] ?: d.cooldownMinutes,
+            commitmentUntil = this[K.commitmentUntil] ?: d.commitmentUntil,
+            challengeSentences = (this[K.challengeSentences] ?: d.challengeSentences).coerceIn(5, 8),
+            customChallenge = this[K.customChallenge] ?: d.customChallenge,
+            unlockRequestedAt = this[K.unlockRequestedAt] ?: d.unlockRequestedAt,
+            unlockedUntil = this[K.unlockedUntil] ?: d.unlockedUntil,
+            tamperGuard = this[K.tamperGuard] ?: d.tamperGuard,
+            guardDateTime = this[K.guardDateTime] ?: d.guardDateTime,
+            allowEmergencyPause = this[K.allowEmergencyPause] ?: d.allowEmergencyPause,
+            partnerLock = this[K.partnerLock] ?: d.partnerLock,
+            partnerEmergencyMinutes = this[K.partnerEmergencyMinutes] ?: d.partnerEmergencyMinutes,
+            partnerRequestedAt = this[K.partnerRequestedAt] ?: d.partnerRequestedAt,
+            enabledCategories = this[K.enabledCategories] ?: d.enabledCategories,
+            enabledFeeds = this[K.enabledFeeds] ?: d.enabledFeeds,
+            safeSearch = this[K.safeSearch] ?: d.safeSearch,
+            contentScan = this[K.contentScan] ?: d.contentScan,
+            contentSensitivity = enumOr(this[K.contentSensitivity], d.contentSensitivity),
+            blockUnsupportedBrowsers = this[K.blockUnsupportedBrowsers] ?: d.blockUnsupportedBrowsers,
+            redditNsfwGuard = this[K.redditNsfwGuard] ?: d.redditNsfwGuard,
+            safeApps = this[K.safeApps] ?: d.safeApps,
+            vpnEnabled = this[K.vpnEnabled] ?: d.vpnEnabled,
+            upstreamDns = this[K.upstreamDns] ?: d.upstreamDns,
+            themeMode = enumOr(this[K.themeMode], d.themeMode),
+            dynamicColor = this[K.dynamicColor] ?: d.dynamicColor,
+            accent = enumOr(this[K.accent], d.accent),
+            appLock = this[K.appLock] ?: d.appLock,
+            biometric = this[K.biometric] ?: d.biometric,
+            disguiseNotifications = this[K.disguise] ?: d.disguiseNotifications,
+            customMessage = this[K.customMessage] ?: d.customMessage,
+            focusStartedAt = this[K.focusStartedAt] ?: d.focusStartedAt,
+            focusEndsAt = this[K.focusEndsAt] ?: d.focusEndsAt,
+            focusPlannedMinutes = this[K.focusPlanned] ?: d.focusPlannedMinutes,
+            focusProfileId = this[K.focusProfileId] ?: d.focusProfileId,
+            focusPausedRemainingMs = this[K.focusPausedRemaining] ?: d.focusPausedRemainingMs,
+            lastScheduleProfiles = this[K.lastScheduleProfiles] ?: d.lastScheduleProfiles,
+        )
+    }
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
+
+    private suspend fun edit(block: (MutablePreferences) -> Unit) {
+        dataStore.edit { block(it) }
+    }
+
+    suspend fun setOnboardingDone(v: Boolean) = edit { it[K.onboardingDone] = v }
+    suspend fun setProtectionEnabled(v: Boolean) = edit { it[K.protectionEnabled] = v; if (v) it[K.pausedUntil] = 0L }
+    suspend fun setPausedUntil(v: Long) = edit { it[K.pausedUntil] = v }
+    suspend fun setStrictEnabled(v: Boolean) = edit { it[K.strictEnabled] = v }
+    suspend fun setUnlockMode(v: UnlockMode) = edit { it[K.unlockMode] = v.name; it[K.unlockRequestedAt] = 0L }
+    suspend fun setCooldownMinutes(v: Int) = edit { it[K.cooldownMinutes] = v }
+    suspend fun setCommitmentUntil(v: Long) = edit { it[K.commitmentUntil] = v }
+    suspend fun setChallengeSentences(v: Int) = edit { it[K.challengeSentences] = v.coerceIn(5, 8) }
+    suspend fun setCustomChallenge(v: String) = edit { it[K.customChallenge] = v }
+    suspend fun setUnlockRequestedAt(v: Long) = edit { it[K.unlockRequestedAt] = v }
+    suspend fun grantUnlock(until: Long) = edit {
+        it[K.unlockedUntil] = until
+        it[K.unlockRequestedAt] = 0L
+        it[K.partnerRequestedAt] = 0L
+    }
+    suspend fun setTamperGuard(v: Boolean) = edit { it[K.tamperGuard] = v }
+    suspend fun setGuardDateTime(v: Boolean) = edit { it[K.guardDateTime] = v }
+    suspend fun setAllowEmergencyPause(v: Boolean) = edit { it[K.allowEmergencyPause] = v }
+    suspend fun setPartnerLock(v: Boolean) = edit { it[K.partnerLock] = v; it[K.partnerRequestedAt] = 0L }
+    suspend fun setPartnerEmergencyMinutes(v: Int) = edit { it[K.partnerEmergencyMinutes] = v }
+    suspend fun setPartnerRequestedAt(v: Long) = edit { it[K.partnerRequestedAt] = v }
+    suspend fun setCategoryEnabled(id: String, enabled: Boolean) = edit {
+        val cur = it[K.enabledCategories] ?: AppSettings().enabledCategories
+        it[K.enabledCategories] = if (enabled) cur + id else cur - id
+    }
+    suspend fun setEnabledCategories(v: Set<String>) = edit { it[K.enabledCategories] = v }
+    suspend fun setFeedEnabled(id: String, enabled: Boolean) = edit {
+        val cur = it[K.enabledFeeds] ?: emptySet()
+        it[K.enabledFeeds] = if (enabled) cur + id else cur - id
+    }
+    suspend fun setEnabledFeeds(v: Set<String>) = edit { it[K.enabledFeeds] = v }
+    suspend fun setSafeSearch(v: Boolean) = edit { it[K.safeSearch] = v }
+    suspend fun setContentScan(v: Boolean) = edit { it[K.contentScan] = v }
+    suspend fun setBlockUnsupportedBrowsers(v: Boolean) = edit { it[K.blockUnsupportedBrowsers] = v }
+    suspend fun setRedditNsfwGuard(v: Boolean) = edit { it[K.redditNsfwGuard] = v }
+    suspend fun requestSafeApp(pkg: String, now: Long, partnerApproved: Boolean) = edit {
+        it[K.safeApps] = com.shieldhero.app.domain.SafeApps.request(it[K.safeApps] ?: emptySet(), pkg, now, partnerApproved)
+    }
+    suspend fun removeSafeApp(pkg: String) = edit { it[K.safeApps] = com.shieldhero.app.domain.SafeApps.remove(it[K.safeApps] ?: emptySet(), pkg) }
+    suspend fun setSafeApps(v: Set<String>) = edit { it[K.safeApps] = v }
+    suspend fun setContentSensitivity(v: ContentSensitivity) = edit { it[K.contentSensitivity] = v.name }
+    suspend fun setVpnEnabled(v: Boolean) = edit { it[K.vpnEnabled] = v }
+    suspend fun setUpstreamDns(v: String) = edit { it[K.upstreamDns] = v }
+    suspend fun setThemeMode(v: ThemeMode) = edit { it[K.themeMode] = v.name }
+    suspend fun setDynamicColor(v: Boolean) = edit { it[K.dynamicColor] = v }
+    suspend fun setAccent(v: AccentPreset) = edit { it[K.accent] = v.name }
+    suspend fun setAppLock(v: Boolean) = edit { it[K.appLock] = v }
+    suspend fun setBiometric(v: Boolean) = edit { it[K.biometric] = v }
+    suspend fun setDisguiseNotifications(v: Boolean) = edit { it[K.disguise] = v }
+    suspend fun setCustomMessage(v: String) = edit { it[K.customMessage] = v }
+    suspend fun setLastScheduleProfiles(v: Set<String>) = edit { it[K.lastScheduleProfiles] = v }
+
+    suspend fun startFocus(startedAt: Long, endsAt: Long, planned: Int, profileId: Long) = edit {
+        it[K.focusStartedAt] = startedAt
+        it[K.focusEndsAt] = endsAt
+        it[K.focusPlanned] = planned
+        it[K.focusProfileId] = profileId
+        it[K.focusPausedRemaining] = 0L
+    }
+    suspend fun pauseFocus(remainingMs: Long) = edit { it[K.focusPausedRemaining] = remainingMs.coerceAtLeast(1); it[K.focusEndsAt] = 0L }
+    suspend fun resumeFocus(endsAt: Long) = edit { it[K.focusEndsAt] = endsAt; it[K.focusPausedRemaining] = 0L }
+    suspend fun clearFocus() = edit {
+        it[K.focusStartedAt] = 0L
+        it[K.focusEndsAt] = 0L
+        it[K.focusPlanned] = 0
+        it[K.focusProfileId] = -1L
+        it[K.focusPausedRemaining] = 0L
+    }
+
+    companion object {
+        const val DEFAULT_FILE = "shield_settings"
+
+        fun create(context: Context, scope: CoroutineScope, fileName: String = DEFAULT_FILE) = SettingsRepository(
+            PreferenceDataStoreFactory.create(scope = scope) { context.preferencesDataStoreFile(fileName) },
+        )
+    }
+}

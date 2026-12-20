@@ -1,0 +1,104 @@
+package com.shieldhero.app.services.workers
+
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.shieldhero.app.container
+import com.shieldhero.app.data.db.StreakEntity
+import com.shieldhero.app.domain.ScheduleEvaluator
+import com.shieldhero.app.domain.StreakCalculator
+import com.shieldhero.app.services.Notifications
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+
+/**
+ * Runs every 15 minutes: announces schedules that just started, checks streak milestones and
+ * prunes old block events. Blocking itself is evaluated live by the engine.
+ */
+class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val c = applicationContext.container
+        val s = c.settings.current()
+        val now = System.currentTimeMillis()
+
+        val schedules = c.db.scheduleDao().getAll().map { it.toDomain() }
+        val active = ScheduleEvaluator.activeProfileIds(schedules, LocalDateTime.now(ZoneId.systemDefault()))
+        val previous = s.lastScheduleProfiles.mapNotNull { it.toLongOrNull() }.toSet()
+        val started = active - previous
+        if (started.isNotEmpty()) {
+            val names = started.mapNotNull { c.db.profileDao().getById(it)?.name }
+            if (names.isNotEmpty()) {
+                Notifications.post(
+                    applicationContext, Notifications.ID_SCHEDULE, Notifications.CH_ALERTS,
+                    "Schedule started", "${names.joinToString()} is now active.", s.disguiseNotifications,
+                )
+            }
+        }
+        c.settings.setLastScheduleProfiles(active.map { it.toString() }.toSet())
+
+        // Streak milestones (checked against the window since the previous run).
+        val streak = c.db.streakDao().getCurrent() ?: StreakEntity(startedAt = now).also { c.db.streakDao().insert(it) }
+        val elapsed = StreakCalculator.elapsed(streak.startedAt, now)
+        val reached = StreakCalculator.newlyReached(elapsed - TimeUnit.MINUTES.toMillis(15), elapsed)
+        reached.lastOrNull()?.let { days ->
+            Notifications.post(
+                applicationContext, Notifications.ID_MILESTONE, Notifications.CH_ALERTS,
+                "$days-day streak!", "You've stayed clean for $days ${if (days == 1) "day" else "days"}. Keep going.", s.disguiseNotifications,
+            )
+        }
+
+        c.db.eventDao().deleteOlderThan(now - TimeUnit.DAYS.toMillis(400))
+        return Result.success()
+    }
+}
+
+/** Posts a short recap of the last 24 hours. */
+class DailySummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val c = applicationContext.container
+        val s = c.settings.current()
+        val since = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
+        val blocked = c.db.eventDao().countSince(since)
+        val focus = c.db.focusDao().minutesSince(since)
+        Notifications.post(
+            applicationContext, Notifications.ID_SUMMARY, Notifications.CH_SUMMARY,
+            "Your day with ShieldHero", summaryText(blocked, focus), s.disguiseNotifications,
+        )
+        return Result.success(androidx.work.workDataOf(KEY_BLOCKED to blocked, KEY_FOCUS to focus))
+    }
+
+    companion object {
+        const val KEY_BLOCKED = "blocked"
+        const val KEY_FOCUS = "focus"
+
+        fun summaryText(blocked: Int, focusMinutes: Int): String =
+            "Blocked $blocked ${if (blocked == 1) "attempt" else "attempts"} and focused for $focusMinutes min in the last 24 hours."
+    }
+}
+
+object WorkScheduler {
+    private const val SCHEDULE_WORK = "shield-schedule"
+    private const val SUMMARY_WORK = "shield-summary"
+
+    fun ensureScheduled(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        wm.enqueueUniquePeriodicWork(
+            SCHEDULE_WORK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<ScheduleWorker>(15, TimeUnit.MINUTES).build(),
+        )
+        val now = LocalDateTime.now()
+        var next = now.withHour(21).withMinute(0).withSecond(0)
+        if (!next.isAfter(now)) next = next.plusDays(1)
+        wm.enqueueUniquePeriodicWork(
+            SUMMARY_WORK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<DailySummaryWorker>(1, TimeUnit.DAYS)
+                .setInitialDelay(Duration.between(now, next).toMinutes(), TimeUnit.MINUTES)
+                .build(),
+        )
+    }
+}

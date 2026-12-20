@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ShieldHero</string>
+    <string name="accessibility_description">ShieldHero uses this service on your device only to: detect when a blocked app opens, read the address bar of supported browsers to block websites and keywords, detect short-video feeds you chose to block, and stop Strict Mode from being bypassed in Settings. Nothing is sent off your phone.</string>
+</resources>
