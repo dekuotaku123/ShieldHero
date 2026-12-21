@@ -36,6 +36,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setChallengeSentences(n: Int) = io { c.settings.setChallengeSentences(n) }
     fun setCustomChallenge(t: String) = io { c.settings.setCustomChallenge(t) }
     fun setTamperGuard(v: Boolean) = io { c.settings.setTamperGuard(v) }
+    fun setBlockUltraSaver(v: Boolean) = io { c.settings.setBlockUltraSaver(v) }
     fun setGuardDateTime(v: Boolean) = io { c.settings.setGuardDateTime(v) }
     fun setAllowEmergencyPause(v: Boolean) = io { c.settings.setAllowEmergencyPause(v) }
     fun setPartnerLock(v: Boolean) = io { c.settings.setPartnerLock(v) }

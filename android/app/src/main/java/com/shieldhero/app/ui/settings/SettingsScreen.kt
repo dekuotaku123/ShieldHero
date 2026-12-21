@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -274,6 +275,13 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     { on -> if (on) vm.setTamperGuard(true) else gate.protect("Disable tamper guard") { vm.setTamperGuard(false) } },
                     subtitle = "While protection is on, covers App info, Force stop, Uninstall, Accessibility toggle-off, device-admin removal, date & time and user switching, and backs out. In Strict Mode it can't be switched off",
                     icon = Icons.Rounded.HealthAndSafety,
+                )
+                SwitchRow(
+                    "Block Ultra battery saver", s.blockUltraSaver,
+                    { on -> if (on) vm.setBlockUltraSaver(true) else gate.protect("Allow Ultra battery saver") { vm.setBlockUltraSaver(false) } },
+                    subtitle = "Xiaomi, Redmi and POCO's Ultra battery saver (and other phones' extreme saver modes) closes ShieldHero and removes its permissions. " +
+                        "Locks its tile in Control Center / quick settings and covers the screen that offers it, so the battery page with that option is locked too. Normal Battery saver still works",
+                    icon = Icons.Rounded.BatteryAlert,
                 )
                 SwitchRow(
                     "Allow emergency 5-minute pause", s.allowEmergencyPause,

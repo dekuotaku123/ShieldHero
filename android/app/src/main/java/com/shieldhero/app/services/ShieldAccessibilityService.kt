@@ -66,6 +66,7 @@ class ShieldAccessibilityService : AccessibilityService() {
     private val urlSeenAt = HashMap<String, Long>()
     private val noUrlSince = HashMap<String, Long>()
     private val tamperCover by lazy { TamperCover(this) }
+    private val tileShield by lazy { TileShield(this) { ultraSaverGuarded(System.currentTimeMillis()) } }
     private var tamperRound = 0
     private var tamperRoundAt = 0L
 
@@ -83,6 +84,7 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         runCatching { tamperCover.hide() }
+        runCatching { tileShield.hideAll() }
         handler.removeCallbacksAndMessages(null)
         PermissionWatchdog.checkAsync(applicationContext, delayMs = 1_500)
         _running.value = false
@@ -101,6 +103,14 @@ class ShieldAccessibilityService : AccessibilityService() {
         if (pkg == SYSTEM_UI && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             isUserSwitcher(event) && guardActive(System.currentTimeMillis())
         ) { onTamper(); return }
+        // Quick settings / Control Center: keep the extreme battery saver tile covered while it is on screen.
+        if (pkg in TileShield.SHADE_PACKAGES && event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            applicationContext.container.engine.settings()?.blockUltraSaver == true
+        ) tileShield.requestScan()
+        // A tap that still got through, or a SystemUI dialog for the extreme battery saver: back out.
+        if (pkg in TileShield.SHADE_PACKAGES && (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) &&
+            isUltraSaverEvent(event) && ultraSaverGuarded(System.currentTimeMillis())
+        ) { onTamper(); return }
         // Settings screens are checked at once (a protected toggle must be covered before it can be tapped).
         val settingsApp = pkg in BuiltInLists.settingsPackages
         when (event.eventType) {
@@ -113,7 +123,11 @@ class ShieldAccessibilityService : AccessibilityService() {
                 scheduleContentCheck(pkg, if (settingsApp) 0 else 120)
                 if (settingsApp) startSettingsWatch()
             }
-            AccessibilityEvent.TYPE_VIEW_CLICKED -> if (settingsApp) runCatching { onSettingsClick(event) }
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> if (settingsApp) {
+                // Tapping the extreme battery saver row or switch: back out before it can be confirmed.
+                if (isUltraSaverEvent(event) && ultraSaverGuarded(System.currentTimeMillis())) onTamper()
+                else runCatching { onSettingsClick(event) }
+            }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
@@ -299,6 +313,14 @@ class ShieldAccessibilityService : AccessibilityService() {
         val text = event.text.joinToString(" ").lowercase()
         return text.contains("add guest") || text.contains("add user")
     }
+
+    private fun isUltraSaverEvent(event: AccessibilityEvent): Boolean {
+        val text = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
+        return BuiltInLists.ultraSaverCues.any { text.contains(it) }
+    }
+
+    private fun ultraSaverGuarded(now: Long): Boolean =
+        applicationContext.container.engine.settings()?.blockUltraSaver == true && guardActive(now)
 
     // While a Settings app is in front, look again every SETTINGS_WATCH_MS even without events,
     // so a protected screen can never be missed. Stops by itself as soon as Settings is left.
@@ -675,6 +697,11 @@ class ShieldAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val text = collectText(root).lowercase()
         if (guardDateTime && BuiltInLists.dateTimeKeywords.any { text.contains(it) }) return true
+        // Ultra / extreme battery saver kills ShieldHero and (on MIUI) revokes its permissions: the
+        // whole screen that offers it is covered, as its switch can turn on with a single tap.
+        if (applicationContext.container.engine.settings()?.blockUltraSaver == true &&
+            BuiltInLists.ultraSaverCues.any { text.contains(it) }
+        ) return true
         // Private DNS would send lookups around the DNS filter.
         if (applicationContext.container.engine.settings()?.vpnEnabled == true && BuiltInLists.privateDnsCues.any { text.contains(it) }) return true
         // Adding or switching to another user (common on tablets) would leave every rule behind.

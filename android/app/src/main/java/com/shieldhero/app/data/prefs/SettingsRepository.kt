@@ -36,6 +36,8 @@ data class AppSettings(
     val unlockRequestedAt: Long = 0,
     val unlockedUntil: Long = 0,
     val tamperGuard: Boolean = true,
+    /** Cover the Ultra / extreme battery saver switch (it kills ShieldHero and takes its permissions). */
+    val blockUltraSaver: Boolean = true,
     val guardDateTime: Boolean = false,
     val allowEmergencyPause: Boolean = true,
     // Partner
@@ -102,6 +104,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val unlockRequestedAt = longPreferencesKey("unlock_requested_at")
         val unlockedUntil = longPreferencesKey("unlocked_until")
         val tamperGuard = booleanPreferencesKey("tamper_guard")
+        val blockUltraSaver = booleanPreferencesKey("block_ultra_saver")
         val guardDateTime = booleanPreferencesKey("guard_date_time")
         val allowEmergencyPause = booleanPreferencesKey("allow_emergency_pause")
         val partnerLock = booleanPreferencesKey("partner_lock")
@@ -151,6 +154,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             unlockRequestedAt = this[K.unlockRequestedAt] ?: d.unlockRequestedAt,
             unlockedUntil = this[K.unlockedUntil] ?: d.unlockedUntil,
             tamperGuard = this[K.tamperGuard] ?: d.tamperGuard,
+            blockUltraSaver = this[K.blockUltraSaver] ?: d.blockUltraSaver,
             guardDateTime = this[K.guardDateTime] ?: d.guardDateTime,
             allowEmergencyPause = this[K.allowEmergencyPause] ?: d.allowEmergencyPause,
             partnerLock = this[K.partnerLock] ?: d.partnerLock,
@@ -235,6 +239,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         it[K.partnerRequestedAt] = 0L
     }
     suspend fun setTamperGuard(v: Boolean) = edit { it[K.tamperGuard] = v }
+    suspend fun setBlockUltraSaver(v: Boolean) = edit { it[K.blockUltraSaver] = v }
     suspend fun setGuardDateTime(v: Boolean) = edit { it[K.guardDateTime] = v }
     suspend fun setAllowEmergencyPause(v: Boolean) = edit { it[K.allowEmergencyPause] = v }
     suspend fun setPartnerLock(v: Boolean) = edit { it[K.partnerLock] = v; it[K.partnerRequestedAt] = 0L }

@@ -435,6 +435,16 @@ object BuiltInLists {
     /** The Private DNS dialog (AOSP, Samsung, MIUI wording). */
     val privateDnsCues = listOf("private dns provider hostname", "hostname of dns provider", "private dns mode", "dns provider hostname")
 
+    /**
+     * Extreme battery saver modes (Xiaomi/Redmi/POCO "Ultra battery saver", Samsung "Maximum power
+     * saving", Pixel "Extreme Battery Saver", Huawei "Ultra power saving"). They stop ShieldHero and
+     * on MIUI also take its accessibility permission away.
+     */
+    val ultraSaverCues = listOf(
+        "ultra battery saver", "ultra battery saving", "ultra saver", "ultra power saving", "ultra power saver", "ultra saving mode",
+        "extreme battery saver", "extreme power saving", "maximum power saving", "super power saving", "super battery saver",
+    )
+
     val dateTimeKeywords = listOf("automatic date", "set date", "set time", "date & time", "date and time")
 }
 
