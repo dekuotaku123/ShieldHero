@@ -92,7 +92,7 @@ class BlockingEngine(
     /** Strict mode is on globally, or because a strict profile is currently active. */
     fun isStrictActive(now: Long = System.currentTimeMillis()): Boolean {
         val inp = inputs.value ?: return false
-        if (inp.settings.strictEnabled) return true
+        if (inp.settings.strictActive(now)) return true
         return policyFor(inp, now).activeProfiles.any { it.strict }
     }
 

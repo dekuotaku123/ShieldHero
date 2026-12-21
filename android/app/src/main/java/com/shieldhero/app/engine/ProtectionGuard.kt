@@ -21,42 +21,34 @@ class ProtectionGuard(
     private val partnerDao: PartnerDao,
 ) {
     fun state(s: AppSettings, now: Long): ProtectionState = ProtectionState(
-        strictActive = engine.isStrictActive(now) || s.strictEnabled,
-        unlockMode = s.unlockMode,
-        cooldownMs = StrictModePolicy.clampCooldownMinutes(s.cooldownMinutes) * 60_000L,
-        commitmentUntil = s.commitmentUntil,
+        protectionOn = s.protectionEnabled,
+        strictUntil = if (s.strictActive(now)) s.commitmentUntil else 0L,
         unlockRequestedAt = s.unlockRequestedAt,
         unlockedUntil = s.unlockedUntil,
-        partnerLock = s.partnerLock,
-        partnerEmergencyMs = s.partnerEmergencyMinutes * 60_000L,
-        partnerRequestedAt = s.partnerRequestedAt,
     )
 
     suspend fun decision(now: Long = System.currentTimeMillis()): UnlockDecision =
         StrictModePolicy.evaluate(state(settings.current(), now), now)
 
-    suspend fun isStrictActive(now: Long = System.currentTimeMillis()): Boolean = state(settings.current(), now).strictActive
+    suspend fun isStrictActive(now: Long = System.currentTimeMillis()): Boolean = engine.isStrictActive(now) || settings.current().strictActive(now)
+
+    /** True while a protected change can be made without asking (protection off, or an unlock window open). */
+    suspend fun needsGrant(now: Long = System.currentTimeMillis()): Boolean {
+        val s = settings.current()
+        return s.protectionEnabled && now >= s.unlockedUntil
+    }
 
     suspend fun startCooldown(now: Long = System.currentTimeMillis()) = settings.setUnlockRequestedAt(now)
 
     suspend fun cancelCooldown() = settings.setUnlockRequestedAt(0)
 
-    suspend fun startPartnerEmergency(now: Long = System.currentTimeMillis()) = settings.setPartnerRequestedAt(now)
-
-    suspend fun cancelPartnerEmergency() = settings.setPartnerRequestedAt(0)
-
     /** Opens the short unlock window after a satisfied challenge / PIN / partner code / cooldown. */
     suspend fun grant(now: Long = System.currentTimeMillis()) = settings.grantUnlock(now + StrictModePolicy.UNLOCK_WINDOW_MS)
 
-    suspend fun tryPin(pin: String): Boolean {
-        val ok = pinStore().verify(pin)
-        if (ok) grant()
-        return ok
-    }
-
+    /** Typing the lines exactly starts the one-day cooldown (it does not unlock anything by itself). */
     suspend fun tryChallenge(expected: String, typed: String): Boolean {
         val ok = StrictModePolicy.isChallengeSatisfied(expected, typed)
-        if (ok) grant()
+        if (ok && decision() == UnlockDecision.ChallengeRequired) startCooldown()
         return ok
     }
 
@@ -66,16 +58,8 @@ class ProtectionGuard(
 
     suspend fun hasPartners(): Boolean = partnerDao.getAll().isNotEmpty()
 
-    suspend fun tryPartnerCode(code: String): Boolean {
-        val ok = partnerDao.getAll().any { PartnerCodes.verify(code, it.salt, it.codeHash) }
-        if (ok) grant()
-        return ok
-    }
-
-    suspend fun challengeText(): String {
-        val s = settings.current()
-        return StrictModePolicy.generateChallenge(s.challengeSentences, s.customChallenge)
-    }
+    /** Always built-in sentences: a custom text could be made trivially short. */
+    fun challengeText(): String = StrictModePolicy.generateChallenge()
 
     /** Creates a partner and returns the plain approval code (shown/shared once, never stored). */
     suspend fun addPartner(name: String, email: String): String {

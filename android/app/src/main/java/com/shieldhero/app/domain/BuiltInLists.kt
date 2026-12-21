@@ -424,6 +424,17 @@ object BuiltInLists {
         "switch user", "allow user switching", "guest mode",
     )
 
+    /**
+     * ShieldHero's own page for a permission (overlay, usage access, notifications). With its switch
+     * on, the only thing to do there is turn it off.
+     */
+    val overlayPageCues = listOf("display over other apps", "appear on top", "draw over other apps", "display pop-up window", "allow display over")
+    val usagePageCues = listOf("usage access", "usage data access", "permit usage")
+    val notificationPageCues = listOf("allow notifications", "show notifications", "all shieldhero notifications")
+
+    /** The Private DNS dialog (AOSP, Samsung, MIUI wording). */
+    val privateDnsCues = listOf("private dns provider hostname", "hostname of dns provider", "private dns mode", "dns provider hostname")
+
     val dateTimeKeywords = listOf("automatic date", "set date", "set time", "date & time", "date and time")
 }
 

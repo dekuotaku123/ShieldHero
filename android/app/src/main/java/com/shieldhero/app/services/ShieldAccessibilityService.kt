@@ -105,6 +105,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         val settingsApp = pkg in BuiltInLists.settingsPackages
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (!settingsApp && pkg != SYSTEM_UI) restoreLostPermissions()
                 // Remember which Settings screen is open, from the event alone (no extra queries).
                 if (settingsApp) settingsScreenInfo = ((event.className ?: "").toString() + " " + event.text.joinToString(" ")).lowercase()
                 if (pkg != SYSTEM_UI) frontPkg = pkg
@@ -149,9 +150,10 @@ class ShieldAccessibilityService : AccessibilityService() {
             if (rule.quotaMinutes > 0) {
                 // Usage queries hit disk; run them off the main thread.
                 worker.execute {
-                    val hit = policy.checkApp(pkg, label) { c.usage.minutesToday(pkg) }
+                    val hit = policy.checkApp(pkg, label) { c.usage.minutesToday(pkg, maxAgeMs = 0) }
                     if (hit != null) handler.post { block(hit, GLOBAL_ACTION_HOME) }
                 }
+                startQuotaWatch(pkg)
             } else {
                 policy.checkApp(pkg, label) { 0 }?.let { block(it, GLOBAL_ACTION_HOME) }
             }
@@ -170,6 +172,71 @@ class ShieldAccessibilityService : AccessibilityService() {
         policy.feeds.firstOrNull { it.packageName == pkg && it.viewIds == listOf("*") }?.let {
             block(BlockHit(BlockKind.REEL, it.title, "Short-video feed blocked"), GLOBAL_ACTION_HOME)
         }
+    }
+
+    // ---- Permissions that were switched off ------------------------------------------------------
+
+    private var permCheckAt = 0L
+    private var permReopenAt = 0L
+
+    /**
+     * Android doesn't let an app switch a permission back on itself. So when one ShieldHero had
+     * (display over other apps, usage access, notifications, ...) is off, its switch is opened again
+     * every time Settings is left, until it is back on.
+     */
+    private fun restoreLostPermissions() {
+        val now = SystemClock.uptimeMillis()
+        if (now - permCheckAt < PERM_CHECK_MS) return
+        permCheckAt = now
+        val ctx = applicationContext
+        if (ctx.container.engine.settings()?.protectionEnabled != true) return
+        worker.execute {
+            val lost = runCatching { PermissionWatchdog.missing(ctx) }.getOrDefault(emptyList())
+                .firstOrNull { it != SetupItem.ACCESSIBILITY && it != SetupItem.AUTOSTART } ?: return@execute
+            val intent = runCatching { Permissions.settingsIntent(ctx, lost) }.getOrNull() ?: return@execute
+            handler.post {
+                if (SystemClock.uptimeMillis() - permReopenAt < PERM_REOPEN_MS) return@post
+                if (frontPkg in BuiltInLists.settingsPackages) return@post // already in Settings, maybe fixing it
+                permReopenAt = SystemClock.uptimeMillis()
+                runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                Toast.makeText(this, "ShieldHero needs \"${lost.title}\" back on", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    // ---- Daily time limits -------------------------------------------------------------------
+
+    private var quotaPkg: String? = null
+
+    /**
+     * While an app with a daily limit is on screen, look again every [QUOTA_WATCH_MS] so it is
+     * blocked the moment the limit runs out, not only the next time it is opened. Each look also
+     * saves the usage to ShieldHero's own ledger, so uninstalling the app can't reset its time.
+     */
+    private val quotaWatch = object : Runnable {
+        override fun run() {
+            val pkg = quotaPkg ?: return
+            val c = applicationContext.container
+            val onScreen = frontPkg == pkg || otherAppRoots().any { it.packageName?.toString() == pkg }
+            worker.execute {
+                val minutes = runCatching { c.usage.minutesToday(pkg, maxAgeMs = 0) }.getOrNull() ?: return@execute
+                if (!onScreen) return@execute
+                val now = System.currentTimeMillis()
+                if (!c.engine.protectionActive(now)) return@execute
+                val hit = c.engine.policy(now)?.checkApp(pkg, c.installedApps.label(pkg)) { minutes }
+                if (hit != null) handler.post { block(hit, GLOBAL_ACTION_HOME) }
+            }
+            if (onScreen) handler.postDelayed(this, QUOTA_WATCH_MS) else quotaPkg = null
+        }
+    }
+
+    private fun startQuotaWatch(pkg: String) {
+        if (quotaPkg == pkg) return
+        handler.removeCallbacks(quotaWatch)
+        // Save the last stretch of the app we're leaving to the ledger.
+        quotaPkg?.let { prev -> worker.execute { runCatching { applicationContext.container.usage.minutesToday(prev, maxAgeMs = 0) } } }
+        quotaPkg = pkg
+        handler.postDelayed(quotaWatch, QUOTA_WATCH_MS)
     }
 
     // ---- Content checks (debounced) ----------------------------------------------------------
@@ -516,12 +583,16 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Guard while Strict Mode is on, or while protection and uninstall protection are both on (and not unlocked). */
+    /**
+     * Guard whenever protection is on and no unlock window is open (Strict Mode never opens one).
+     * Turning protection off takes the 1-day unlock, so uninstalling must not be an easier way out.
+     */
     private fun guardActive(now: Long): Boolean {
         val engine = applicationContext.container.engine
         val s = engine.settings() ?: return false
-        return s.tamperGuard && now >= s.unlockedUntil && now >= settingsGraceUntil &&
-            (engine.isStrictActive(now) || (s.protectionActive(now) && Permissions.isAdminActive(this)))
+        if (now < settingsGraceUntil) return false
+        if (engine.isStrictActive(now)) return true
+        return s.tamperGuard && s.protectionEnabled && now >= s.unlockedUntil
     }
 
     /**
@@ -573,7 +644,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         val focused = activePkg in BuiltInLists.settingsPackages
         val root = (if (focused) active else otherAppRoots().firstOrNull { it.packageName?.toString() in BuiltInLists.settingsPackages })
             ?: return if (activePkg == null) null else SettingsRead(Verdict.LEFT_SETTINGS, activePkg)
-        val dt = applicationContext.container.engine.settings()?.guardDateTime == true
+        // Date & time is always guarded: moving the clock ahead would cut the 1-day wait or Strict Mode short.
+        val dt = true
         return SettingsRead(if (isTamperScreen(root, dt)) Verdict.TAMPER else Verdict.SAFE, activePkg, focused)
     }
 
@@ -603,6 +675,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val text = collectText(root).lowercase()
         if (guardDateTime && BuiltInLists.dateTimeKeywords.any { text.contains(it) }) return true
+        // Private DNS would send lookups around the DNS filter.
+        if (applicationContext.container.engine.settings()?.vpnEnabled == true && BuiltInLists.privateDnsCues.any { text.contains(it) }) return true
         // Adding or switching to another user (common on tablets) would leave every rule behind.
         if (BuiltInLists.userSwitchKeywords.any { text.contains(it) }) return true
         val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
@@ -616,6 +690,9 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
         ownPageSeenAt = now
         if (killDialog) return true
+        // A permission page for ShieldHero whose switch is on: once granted, a permission stays granted
+        // (checked even during setup, since granting never means switching something off).
+        if (isGrantedPermissionPage(text) && hasCheckedSwitch(root)) return true
         // ShieldHero's accessibility page: the service is running, so this page can only switch it off.
         // Matched by the service description, which every Android/MIUI version shows there.
         if (text.contains(a11yDescriptionCue) || text.contains("use $appName") || text.contains("$appName shortcut") || text.contains("use service")) return true
@@ -623,6 +700,14 @@ class ShieldAccessibilityService : AccessibilityService() {
         if (somethingNotGranted(now)) return false
         // Everything is granted, so a ShieldHero page with a switch that is on can only turn something off.
         return BuiltInLists.tamperKeywords.any { text.contains(it) } || hasCheckedSwitch(root)
+    }
+
+    /** The page of a permission ShieldHero currently has (so the page can only take it away). */
+    private fun isGrantedPermissionPage(text: String): Boolean {
+        fun granted(item: SetupItem) = runCatching { Permissions.isGranted(this, item) }.getOrDefault(false)
+        return (BuiltInLists.overlayPageCues.any { text.contains(it) } && granted(SetupItem.OVERLAY)) ||
+            (BuiltInLists.usagePageCues.any { text.contains(it) } && granted(SetupItem.USAGE)) ||
+            (BuiltInLists.notificationPageCues.any { text.contains(it) } && granted(SetupItem.NOTIFICATIONS))
     }
 
     private fun hasCheckedSwitch(root: AccessibilityNodeInfo): Boolean {
@@ -731,6 +816,9 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val PRE_COVER_MS = 1_200L
         private const val SYSTEM_UI = "com.android.systemui"
         private const val OTHER_WINDOWS_MS = 1_000L
+        private const val QUOTA_WATCH_MS = 20_000L
+        private const val PERM_CHECK_MS = 5_000L
+        private const val PERM_REOPEN_MS = 20_000L
         private const val TAMPER_ROUND_WINDOW_MS = 4_000L
         private const val MAX_TAMPER_BACKS = 2
         private val REDDIT_NSFW_CUES = listOf("NSFW", "18+", "Mature content", "over 18")

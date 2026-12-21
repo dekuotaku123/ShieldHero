@@ -107,7 +107,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
             appendLine("Current clean streak: $days days (longest: $longest days)")
             appendLine("Blocked attempts in the last 7 days: $blocked7")
             appendLine("Focus time in the last 7 days: $focus7 min")
-            appendLine("Protection: ${if (s.protectionEnabled) "on" else "OFF"} · Strict Mode: ${if (s.strictEnabled) "on" else "off"} · Partner lock: ${if (s.partnerLock) "on" else "off"}")
+            appendLine("Protection: ${if (s.protectionEnabled) "on" else "OFF"} · Strict Mode: ${if (s.strictActive(System.currentTimeMillis())) "on" else "off"}")
         }
     }
 }

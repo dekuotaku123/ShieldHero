@@ -1,5 +1,7 @@
 package com.shieldhero.app.ui.blocklist
 
+import androidx.compose.ui.text.style.TextAlign
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -101,6 +103,14 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     val vm: BlocklistViewModel = viewModel(key = "blocklist") { BlocklistViewModel(c, initialProfileId) }
     LaunchedEffect(initialProfileId) { vm.profileId.value = initialProfileId }
     val rules by vm.rules.collectAsStateWithLifecycle()
+    // Today's use of every app with a daily limit (ShieldHero's own count, which survives reinstalls).
+    val limitedApps = rules.filter { it.type == RuleType.APP && it.quotaMinutes > 0 }.map { it.value }.distinct()
+    val usedToday by androidx.compose.runtime.produceState(emptyMap<String, Int>(), limitedApps) {
+        while (true) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { limitedApps.associateWith { c.usage.minutesToday(it) } }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val profileId by vm.profileId.collectAsStateWithLifecycle()
@@ -136,9 +146,15 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     // Ink accent (black in light mode, white in dark) for switches and icons on this screen.
     val baseScheme = MaterialTheme.colorScheme
     MaterialTheme(colorScheme = baseScheme.copy(primary = baseScheme.inverseSurface, onPrimary = baseScheme.inverseOnSurface)) {
+    // Tablets / wide windows: everything on this screen is centred.
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= com.shieldhero.app.ui.navigation.WIDE_LAYOUT_MIN.value
+    val rowArrangement = if (wide) Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(8.dp)
     Column(Modifier.fillMaxSize().statusBarsPadding().testTag("screen_blocklist")) {
         // Fixed header: "add" pill on the left (like "Create new task"), rule count bubble on the right.
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (wide) Arrangement.Center else Arrangement.Start,
+        ) {
             Surface(
                 onClick = { if (tab == BlockTab.APPS) onPickApps(profileId) else showAdd = true },
                 shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface,
@@ -155,11 +171,13 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(LocalPastels.current.card),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.onSurface) }
+            if (!wide) {
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(LocalPastels.current.card),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.onSurface) }
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -167,14 +185,21 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-                    Text("Manage your\nblocklist", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
-                    Text("${inProfile.size} rules", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (wide) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Manage your blocklist", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+                        Text("${inProfile.size} rules", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+                        Text("Manage your\nblocklist", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+                        Text("${inProfile.size} rules", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             item {
                 // Capsule tabs, like the date strip in the reference; the selected one is yellow.
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = rowArrangement) {
                     items(BlockTab.entries.toList(), key = { it.name }) { t ->
                         val sel = tab == t
                         Surface(
@@ -199,7 +224,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                 }
             }
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = rowArrangement) {
                     item { ProfileCapsule("Always on", profileId == GLOBAL_PROFILE_ID) { vm.profileId.value = GLOBAL_PROFILE_ID } }
                     items(profiles, key = { it.id }) { p -> ProfileCapsule(p.name, profileId == p.id) { vm.profileId.value = p.id } }
                 }
@@ -217,7 +242,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
             }
             when (tab) {
                 BlockTab.APPS -> {
-                    appsSection(inProfile.filter { it.type == RuleType.APP && matches(it) }, c.installedApps, ::toggleRule, ::deleteRule) { quotaRule = it }
+                    appsSection(inProfile.filter { it.type == RuleType.APP && matches(it) }, c.installedApps, usedToday, ::toggleRule, ::deleteRule) { quotaRule = it }
                 }
                 BlockTab.WEBSITES -> {
                     item { BlockAllowSwitch(showAllowlist, "filter_blocked", "filter_allow") { showAllowlist = it } }
@@ -349,6 +374,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
 private fun LazyListScope.appsSection(
     rules: List<RuleEntity>,
     repo: com.shieldhero.app.services.InstalledAppsRepository,
+    usedToday: Map<String, Int>,
     onToggle: (RuleEntity, Boolean) -> Unit,
     onDelete: (RuleEntity) -> Unit,
     onQuota: (RuleEntity) -> Unit,
@@ -373,7 +399,12 @@ private fun LazyListScope.appsSection(
                     Icon(Icons.Rounded.Timer, null, tint = TaskCards.Ink, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (r.quotaMinutes > 0) "${r.quotaMinutes} min / day" else "Always blocked",
+                        if (r.quotaMinutes > 0) {
+                            val used = usedToday[r.value]
+                            if (used == null) "${r.quotaMinutes} min / day"
+                            else if (used >= r.quotaMinutes) "Limit reached: ${r.quotaMinutes} min used today · resets at midnight"
+                            else "$used of ${r.quotaMinutes} min used today · resets at midnight"
+                        } else "Always blocked",
                         style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink,
                     )
                 }

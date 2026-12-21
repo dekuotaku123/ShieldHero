@@ -20,6 +20,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
+private const val KEY_DAY = "day"
+
 /** The permissions / special accesses the onboarding wizard walks through. */
 enum class SetupItem(val title: String, val description: String, val required: Boolean) {
     ACCESSIBILITY("Accessibility service", "Reads browser URL bars, detects blocked apps and short-video feeds, and guards Settings against bypasses.", true),
@@ -247,11 +249,44 @@ class UsageTracker(private val context: Context) {
     private data class Cached(val at: Long, val minutes: Int)
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    fun minutesToday(packageName: String, now: Long = System.currentTimeMillis()): Int {
-        cache[packageName]?.let { if (now - it.at < 30_000) return it.minutes }
-        val minutes = (foregroundMsToday(now)[packageName] ?: 0L) / 60_000
-        cache[packageName] = Cached(now, minutes.toInt())
-        return minutes.toInt()
+    /**
+     * ShieldHero's own copy of today's usage per app. Android deletes an app's usage history when
+     * the app is uninstalled (that is why Digital Wellbeing's timer resets on reinstall); this
+     * ledger keeps counting across that. Cleared at local midnight.
+     */
+    private val ledger by lazy { context.getSharedPreferences("usage_ledger", Context.MODE_PRIVATE) }
+
+    /** Minutes used today, counting usage from before an uninstall / reinstall. Cached for [maxAgeMs]. */
+    fun minutesToday(packageName: String, now: Long = System.currentTimeMillis(), maxAgeMs: Long = 30_000): Int {
+        cache[packageName]?.let { if (now - it.at < maxAgeMs) return it.minutes }
+        val minutes = (recordToday(packageName, foregroundMsToday(now)[packageName] ?: 0L, now) / 60_000).toInt()
+        cache[packageName] = Cached(now, minutes)
+        return minutes
+    }
+
+    /** Adds what the system counted since the last reading to the ledger and returns the ledger's total. */
+    @Synchronized
+    internal fun recordToday(packageName: String, systemMs: Long, now: Long): Long {
+        val day = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        if (ledger.getString(KEY_DAY, null) != day) ledger.edit().clear().putString(KEY_DAY, day).commit()
+        val total = ledger.getLong("t_$packageName", -1L)
+        val last = ledger.getLong("s_$packageName", 0L)
+        val newTotal = nextTotal(total, last, systemMs)
+        ledger.edit().putLong("t_$packageName", newTotal).putLong("s_$packageName", systemMs).apply()
+        return newTotal
+    }
+
+    companion object {
+        /**
+         * New ledger total from the previous total (-1 = no reading yet today), the previous system
+         * reading and the current system reading.
+         */
+        fun nextTotal(total: Long, lastSystemMs: Long, systemMs: Long): Long = when {
+            total < 0 -> systemMs // first reading today
+            // The system's count went down: its history was wiped (uninstall/reinstall). All of it is new usage.
+            systemMs < lastSystemMs -> total + systemMs
+            else -> total + (systemMs - lastSystemMs)
+        }
     }
 
     /** Map of package -> foreground milliseconds since local midnight. Empty without usage access. */

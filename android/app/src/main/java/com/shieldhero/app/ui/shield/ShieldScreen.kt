@@ -150,7 +150,7 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
     val s = settings ?: return
     val active = s.protectionActive(now)
     val policy = inputs?.let { c.engine.policyFor(it, now) }
-    val strict = s.strictEnabled || policy?.activeProfiles?.any { it.strict } == true
+    val strict = s.strictActive(now) || policy?.activeProfiles?.any { it.strict } == true
     val activeProfiles = policy?.activeProfiles?.map { it.name }.orEmpty()
 
     LazyColumn(

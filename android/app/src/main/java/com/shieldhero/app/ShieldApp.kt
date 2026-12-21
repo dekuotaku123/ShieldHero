@@ -19,7 +19,10 @@ class ShieldApp : Application() {
         Notifications.createChannels(this)
         WorkScheduler.ensureScheduled(this)
         // Strict Mode locks are capped at 2 days; shorten any longer lock from an older version.
-        container.scope.launch { container.settings.capLongLocks() }
+        container.scope.launch {
+            container.settings.migrateStrictLock()
+            container.settings.capLongLocks()
+        }
         // Re-lock the app whenever it leaves the foreground.
         com.shieldhero.app.services.PermissionWatchdog.checkAsync(this, delayMs = 3_000)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

@@ -21,6 +21,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -37,7 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.shieldhero.app.data.prefs.SettingsRepository
+import com.shieldhero.app.domain.StrictModePolicy
 import com.shieldhero.app.domain.UnlockDecision
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.shieldhero.app.engine.ProtectionGuard
 import com.shieldhero.app.ui.theme.JetBrainsMono
 import kotlinx.coroutines.CoroutineScope
@@ -59,7 +73,7 @@ class UnlockGateController(private val guard: ProtectionGuard, private val scope
     fun protect(label: String, action: () -> Unit) {
         scope.launch {
             if (guard.decision() == UnlockDecision.Allowed) {
-                if (guard.isStrictActive()) guard.grant() // consume a finished cooldown / open the window
+                if (guard.needsGrant()) guard.grant() // consume a finished cooldown and open the window
                 action()
             } else {
                 pending = Pending(label, action)
@@ -81,15 +95,13 @@ class UnlockGateController(private val guard: ProtectionGuard, private val scope
 val LocalUnlockGate = staticCompositionLocalOf<UnlockGateController> { error("UnlockGateController not provided") }
 
 @Composable
-fun UnlockDialogHost(gate: UnlockGateController, guard: ProtectionGuard, settings: SettingsRepository) {
+fun UnlockDialogHost(gate: UnlockGateController, guard: ProtectionGuard, @Suppress("UNUSED_PARAMETER") settings: SettingsRepository) {
     val pending = gate.pending ?: return
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     var decision by remember(pending) { mutableStateOf<UnlockDecision?>(null) }
     var input by remember(pending) { mutableStateOf("") }
     var error by remember(pending) { mutableStateOf<String?>(null) }
-    val challenge by produceState("", pending) { value = guard.challengeText() }
-    val biometricEnabled by produceState(false, pending) { value = settings.current().biometric && canUseBiometric(context) }
+    val challenge = remember(pending) { guard.challengeText() }
 
     VisibleTicker(1_000, pending) { decision = guard.decision() }
 
@@ -100,58 +112,51 @@ fun UnlockDialogHost(gate: UnlockGateController, guard: ProtectionGuard, setting
         modifier = Modifier.testTag("unlock_dialog"),
         onDismissRequest = { gate.dismiss() },
         icon = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.error) },
-        title = { Text("Strict Mode is on") },
+        title = { Text(if (d is UnlockDecision.LockedUntil) "Strict Mode is on" else "Protection is locked") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("\"${pending.label}\" needs to be unlocked first.", style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("\"${pending.label}\" weakens your protection.", style = MaterialTheme.typography.bodyMedium)
                 when (d) {
                     null -> Text("Checking…")
-                    UnlockDecision.Allowed -> Text("You can go ahead now.", color = MaterialTheme.colorScheme.primary)
-                    is UnlockDecision.CooldownRequired -> Text("Start a ${Format.duration(d.totalMs)} cooldown. When it finishes you'll have 15 minutes to make the change.")
-                    is UnlockDecision.CooldownRunning -> CountdownText("Cooldown", d.remainingMs)
+                    UnlockDecision.Allowed -> Text("Your one-day wait is over. You can go ahead now.", color = MaterialTheme.colorScheme.primary)
+                    is UnlockDecision.CooldownRunning -> {
+                        Text("You typed the lines. The change unlocks once a full day has passed, and stays available for one more day after that.")
+                        CountdownText("Unlocks in", d.remainingMs)
+                    }
                     is UnlockDecision.LockedUntil -> Text(
-                        "Your commitment lock holds until ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(d.until))}. It can't be undone early.",
+                        "Strict Mode holds until ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(d.until))}. " +
+                            "Until then protection can't be turned off, weakened or uninstalled. There is no way around it.",
                         color = MaterialTheme.colorScheme.error,
                     )
                     UnlockDecision.ChallengeRequired -> {
-                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                            Text(challenge, Modifier.padding(12.dp).testTag("challenge_text"), style = MaterialTheme.typography.bodyMedium)
+                        val total = remember(challenge) { StrictModePolicy.wordCount(challenge) }
+                        Text("Type the whole text below by hand, exactly as written ($total words). Copying and pasting are off. Finishing it starts a one-day wait; only after that can the change be made.")
+                        ChallengeReader(challenge, input)
+                        // No copy/paste menu, no keyboard clipboard (password-type field, shown as plain
+                        // text) and any insert longer than a swiped word is refused.
+                        CompositionLocalProvider(LocalTextToolbar provides NoTextToolbar) {
+                            OutlinedTextField(
+                                value = input,
+                                onValueChange = { v ->
+                                    val kept = StrictModePolicy.acceptChallengeEdit(input, v)
+                                    if (kept === input && v != input) error = "Pasting isn't allowed. Type it."
+                                    else if (error != null && kept != input) error = null
+                                    input = kept
+                                },
+                                label = { Text("Type the text exactly") },
+                                minLines = 5, maxLines = 12,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                                modifier = Modifier.fillMaxWidth().testTag("challenge_input"),
+                            )
                         }
-                        OutlinedTextField(
-                            value = input, onValueChange = { input = it },
-                            label = { Text("Type every line exactly") },
-                            minLines = 5, maxLines = 10,
-                            modifier = Modifier.fillMaxWidth().testTag("challenge_input"),
+                        val correct = StrictModePolicy.correctWordsSoFar(challenge, input)
+                        Text(
+                            if (correct < 0) "There's a mistake in what you typed. Check the last few words."
+                            else "$correct of $total words correct",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (correct < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("challenge_progress"),
                         )
-                    }
-                    UnlockDecision.PinRequired -> {
-                        OutlinedTextField(
-                            value = input, onValueChange = { v -> input = v.filter { it.isDigit() }.take(12) },
-                            label = { Text("App PIN") }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier.fillMaxWidth().testTag("pin_input"),
-                        )
-                        if (biometricEnabled) {
-                            TextButton(onClick = {
-                                context.findActivity()?.let { showBiometric(it, "Unlock Strict Mode", onSuccess = { succeed() }) }
-                            }) { Text("Use biometrics") }
-                        }
-                    }
-                    is UnlockDecision.PartnerRequired -> {
-                        Text("Ask your accountability partner for their approval code.")
-                        OutlinedTextField(
-                            value = input, onValueChange = { input = it.uppercase().take(9) },
-                            label = { Text("Approval code") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("partner_input"),
-                        )
-                        if (d.emergencyRemainingMs == null) {
-                            TextButton(onClick = { scope.launch { guard.startPartnerEmergency() } }) {
-                                Text("Start emergency cooldown (${Format.duration(d.emergencyMs)})")
-                            }
-                        } else {
-                            CountdownText("Emergency cooldown", d.emergencyRemainingMs)
-                        }
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -160,20 +165,11 @@ fun UnlockDialogHost(gate: UnlockGateController, guard: ProtectionGuard, setting
         confirmButton = {
             when (d) {
                 UnlockDecision.Allowed -> Button(onClick = { succeed() }, modifier = Modifier.testTag("unlock_confirm")) { Text("Continue") }
-                is UnlockDecision.CooldownRequired -> Button(onClick = { scope.launch { guard.startCooldown() } }, modifier = Modifier.testTag("unlock_confirm")) { Text("Start cooldown") }
                 UnlockDecision.ChallengeRequired -> Button(
-                    onClick = { scope.launch { if (guard.tryChallenge(challenge, input)) gate.complete() else error = "That doesn't match." } },
-                    enabled = challenge.isNotEmpty() && com.shieldhero.app.domain.StrictModePolicy.isChallengeSatisfied(challenge, input),
+                    onClick = { scope.launch { if (guard.tryChallenge(challenge, input)) { input = ""; error = null } else error = "That doesn't match." } },
+                    enabled = StrictModePolicy.isChallengeSatisfied(challenge, input),
                     modifier = Modifier.testTag("unlock_confirm"),
-                ) { Text("Unlock") }
-                UnlockDecision.PinRequired -> Button(
-                    onClick = { scope.launch { if (guard.tryPin(input)) gate.complete() else { error = "Wrong PIN"; input = "" } } },
-                    enabled = input.length >= 4, modifier = Modifier.testTag("unlock_confirm"),
-                ) { Text("Unlock") }
-                is UnlockDecision.PartnerRequired -> Button(
-                    onClick = { scope.launch { if (guard.tryPartnerCode(input)) gate.complete() else error = "Code not recognised" } },
-                    enabled = input.count { it.isLetterOrDigit() } == 8, modifier = Modifier.testTag("unlock_confirm"),
-                ) { Text("Unlock") }
+                ) { Text("Start 1-day wait") }
                 else -> Unit
             }
         },
@@ -186,6 +182,59 @@ fun UnlockDialogHost(gate: UnlockGateController, guard: ProtectionGuard, setting
             }
         },
     )
+}
+
+/**
+ * The text to copy, in a box that scrolls by itself to where the typing is up to: typed words are
+ * faded, the next word is highlighted and kept in view. Plain Text, so nothing can be selected or copied.
+ */
+@Composable
+private fun ChallengeReader(challenge: String, typed: String) {
+    val words = remember(challenge) { StrictModePolicy.wordRanges(challenge) }
+    val done = StrictModePolicy.matchedWords(challenge, typed).coerceAtMost(words.size)
+    val next = words.getOrNull(done)
+    val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val highlight = MaterialTheme.colorScheme.tertiaryContainer
+    val annotated = remember(challenge, done, faded, highlight) {
+        buildAnnotatedString {
+            append(challenge)
+            val doneEnd = if (done > 0) words[done - 1].last + 1 else 0
+            if (doneEnd > 0) addStyle(SpanStyle(color = faded), 0, doneEnd)
+            next?.let { addStyle(SpanStyle(background = highlight, fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+        }
+    }
+    val scroll = rememberScrollState()
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val density = LocalDensity.current
+    LaunchedEffect(done, layout) {
+        val l = layout ?: return@LaunchedEffect
+        val offset = (next?.first ?: challenge.length).coerceIn(0, challenge.length)
+        val line = l.getLineForOffset(offset)
+        // Keep the current line about a line below the top, so the line before it stays visible for context.
+        val target = (l.getLineTop(line) - l.getLineBottom(0) - with(density) { 4.dp.toPx() }).toInt().coerceAtLeast(0)
+        scroll.animateScrollTo(target.coerceAtMost(scroll.maxValue))
+    }
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Text(
+            annotated,
+            Modifier.heightIn(max = 180.dp).verticalScroll(scroll).padding(12.dp).testTag("challenge_text"),
+            style = MaterialTheme.typography.bodyMedium,
+            onTextLayout = { layout = it },
+        )
+    }
+}
+
+/** Text toolbar that never shows: no Copy, Cut, Paste or Select all in the challenge box. */
+private object NoTextToolbar : TextToolbar {
+    override val status: TextToolbarStatus get() = TextToolbarStatus.Hidden
+    override fun hide() = Unit
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?,
+    ) = Unit
 }
 
 @Composable

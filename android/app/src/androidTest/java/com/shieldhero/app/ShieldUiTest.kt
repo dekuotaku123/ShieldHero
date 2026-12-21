@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,6 +16,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
@@ -24,7 +27,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.shieldhero.app.di.AppContainer
 import com.shieldhero.app.domain.model.RuleType
-import com.shieldhero.app.domain.model.UnlockMode
 import com.shieldhero.app.ui.navigation.Routes
 import com.shieldhero.app.ui.navigation.ShieldRoot
 import com.shieldhero.app.ui.theme.ShieldTheme
@@ -120,7 +122,8 @@ class ShieldUiTest {
     }
 
     @Test fun addSearchToggleDeleteDomain() {
-        launch()
+        // Protection off: removing rules is then not a protected change (that is tested separately).
+        launch { container.settings.setProtectionEnabled(false) }
         tab(Routes.BLOCKLIST)
         rule.onNodeWithTag("blocklist_tab_WEBSITES").performClick()
         rule.onNodeWithTag("add_fab").performClick()
@@ -145,7 +148,8 @@ class ShieldUiTest {
     }
 
     @Test fun addAndDeleteKeyword() {
-        launch()
+        // Protection off: removing rules is then not a protected change (that is tested separately).
+        launch { container.settings.setProtectionEnabled(false) }
         tab(Routes.BLOCKLIST)
         rule.onNodeWithTag("blocklist_tab_KEYWORDS").performClick()
         rule.onNodeWithTag("add_fab").performClick()
@@ -170,12 +174,8 @@ class ShieldUiTest {
         assertEquals("Deep Work", runBlocking { container.db.profileDao().getAll().single().name })
     }
 
-    @Test fun strictChallengeBlocksDeactivationUntilSatisfied() {
-        launch {
-            container.settings.setStrictEnabled(true)
-            container.settings.setUnlockMode(UnlockMode.CHALLENGE)
-            container.settings.setChallengeSentences(1)
-        }
+    @Test fun linesStartOneDayWaitInsteadOfUnlocking() {
+        launch()
         waitFor("screen_shield")
         rule.onNodeWithTag("screen_shield").performScrollToNode(hasTestTag("protection_switch"))
         rule.onNodeWithTag("protection_switch").performClick()
@@ -184,17 +184,32 @@ class ShieldUiTest {
         assertTrue(runBlocking { container.settings.current().protectionEnabled })
         waitFor("challenge_text")
         rule.waitUntil(10_000) { challengeText().isNotBlank() }
-        assertTrue("challenge must be at least 5 lines", challengeText().lines().count { it.isNotBlank() } >= 5)
+        val text = challengeText()
+        assertTrue("challenge is 200+ words", text.split(Regex("\\s+")).count { it.isNotBlank() } >= 200)
         rule.onNodeWithTag("unlock_confirm").assertIsNotEnabled()
-        rule.onNodeWithTag("challenge_input").performTextInput("wrong text")
-        rule.onNodeWithTag("unlock_confirm").assertIsNotEnabled()
-        assertTrue(runBlocking { container.settings.current().protectionEnabled })
 
-        rule.onNodeWithTag("challenge_input").performTextClearance()
-        rule.onNodeWithTag("challenge_input").performTextInput(challengeText())
+        // Pasting the whole text at once is refused.
+        rule.onNodeWithTag("challenge_input").performTextInput(text)
+        rule.onNodeWithTag("unlock_confirm").assertIsNotEnabled()
+        assertTrue(rule.onNodeWithTag("challenge_input").fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.isNullOrEmpty())
+
+        // Typing it word by word works.
+        text.split(Regex("\\s+")).filter { it.isNotBlank() }.forEach { w -> rule.onNodeWithTag("challenge_input").performTextInput("$w ") }
         rule.onNodeWithTag("unlock_confirm").assertIsEnabled().performClick()
-        rule.waitUntil(10_000) { runBlocking { !container.settings.current().protectionEnabled } }
-        gone("unlock_dialog")
+        // Typing only starts the wait: protection stays on.
+        rule.waitUntil(10_000) { runBlocking { container.settings.current().unlockRequestedAt > 0 } }
+        assertTrue(runBlocking { container.settings.current().protectionEnabled })
+    }
+
+    @Test fun strictModeCannotBeUnlocked() {
+        launch { container.settings.setStrictEnabled(true) }
+        waitFor("screen_shield")
+        rule.onNodeWithTag("screen_shield").performScrollToNode(hasTestTag("protection_switch"))
+        rule.onNodeWithTag("protection_switch").performClick()
+        waitFor("unlock_dialog")
+        rule.onAllNodesWithTag("unlock_confirm").assertCountEquals(0)
+        rule.onAllNodesWithTag("challenge_input").assertCountEquals(0)
+        assertTrue(runBlocking { container.settings.current().protectionEnabled })
     }
 
     private fun challengeText(): String =

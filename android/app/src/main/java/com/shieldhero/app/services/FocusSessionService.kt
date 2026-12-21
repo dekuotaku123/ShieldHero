@@ -73,7 +73,7 @@ class FocusSessionService : LifecycleService() {
 
     private suspend fun unlocked(now: Long): Boolean {
         val c = applicationContext.container
-        return !c.guard.isStrictActive(now) || now < c.settings.current().unlockedUntil
+        return c.guard.decision(now) == com.shieldhero.app.domain.UnlockDecision.Allowed
     }
 
     private fun startTicker() {

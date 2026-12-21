@@ -109,7 +109,6 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private val COOLDOWN_STEPS = listOf(1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1080, 1440)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -146,7 +145,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
     var showAddPartner by remember { mutableStateOf(false) }
     var newCode by remember { mutableStateOf<Pair<PartnerEntity?, String>?>(null) }
     var newCodeFor by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showDate by remember { mutableStateOf(false) }
+    var confirmStrict by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -208,7 +207,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(if (active) w.accent else w.onInk.copy(alpha = 0.4f)))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (s.strictEnabled) "Strict Mode on" else "Strict Mode off", style = MaterialTheme.typography.labelMedium, color = w.onInk.copy(alpha = 0.7f))
+                            Text(if (s.strictActive(nowTick)) "Strict Mode on" else "Strict Mode off", style = MaterialTheme.typography.labelMedium, color = w.onInk.copy(alpha = 0.7f))
                         }
                     }
                 }
@@ -235,7 +234,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         item {
             val w = LocalWidgetColors.current
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Partners", "${partners.size}", if (s.partnerLock) "Lock on" else "Lock off", Modifier.weight(1f))
+                StatTile("Partners", "${partners.size}", "Safe-app approvals", Modifier.weight(1f))
                 StatTile("Uninstall guard", if (adminActive) "On" else "Off", if (adminActive) "Device admin" else "Not active", Modifier.weight(1f), highlight = adminActive)
                 StatTile("DNS", if (s.vpnEnabled && vpnRunning) "On" else "Off", "Filter", Modifier.weight(1f))
             }
@@ -249,77 +248,22 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         item {
             InkScope {
             BentoCard(Modifier.fillMaxWidth()) {
+                val strictOn = s.strictActive(nowTick)
                 SwitchRow(
-                    "Strict Mode", s.strictEnabled,
-                    { on -> if (on) vm.setStrict(true) else gate.protect("Turn off Strict Mode") { vm.setStrict(false) } },
-                    subtitle = "Changes that weaken protection need to be unlocked first", icon = Icons.Rounded.Lock, tag = "strict_switch",
+                    "Strict Mode", strictOn,
+                    { on -> if (on) confirmStrict = true else gate.protect("Turn off Strict Mode") { vm.setStrict(false) } },
+                    subtitle = if (strictOn) "Locked until " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.commitmentUntil)) +
+                        ". Protection can't be turned off, weakened or uninstalled until then."
+                    else "Locks everything for 2 days. No way to turn it off early.",
+                    icon = Icons.Rounded.Lock, tag = "strict_switch",
                 )
-                Text("How to unlock", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                UnlockMode.entries.forEach { mode ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                            .selectable(selected = s.unlockMode == mode, role = Role.RadioButton) {
-                                if (mode == UnlockMode.PIN && !vm.pinStore.hasPin()) { showPin = true; return@selectable }
-                                gate.protect("Change unlock method") { vm.setUnlockMode(mode) }
-                            }
-                            .padding(vertical = 6.dp).testTag("unlock_mode_${mode.name}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = s.unlockMode == mode, onClick = null)
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(mode.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                AnimatedVisibility(s.unlockMode == UnlockMode.COOLDOWN) {
-                    var idx by remember(s.cooldownMinutes) { mutableFloatStateOf(COOLDOWN_STEPS.indexOfFirst { it >= s.cooldownMinutes }.coerceAtLeast(0).toFloat()) }
-                    Column(Modifier.padding(top = 8.dp)) {
-                        Text("Cooldown: ${Format.minutesLabel(COOLDOWN_STEPS[idx.toInt()])}", style = MaterialTheme.typography.titleSmall)
-                        Slider(
-                            value = idx, onValueChange = { idx = it }, valueRange = 0f..(COOLDOWN_STEPS.size - 1).toFloat(), steps = COOLDOWN_STEPS.size - 2,
-                            onValueChangeFinished = {
-                                val v = StrictModePolicy.clampCooldownMinutes(COOLDOWN_STEPS[idx.toInt()])
-                                if (v >= s.cooldownMinutes) vm.setCooldown(v) else gate.protect("Shorten cooldown") { vm.setCooldown(v) }
-                            },
-                        )
-                    }
-                }
-                AnimatedVisibility(s.unlockMode == UnlockMode.COMMITMENT) {
-                    Column(Modifier.padding(top = 8.dp)) {
-                        val now = System.currentTimeMillis()
-                        Text(
-                            if (s.commitmentUntil > now) "Locked until " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.commitmentUntil))
-                            else "No active commitment",
-                            style = MaterialTheme.typography.titleSmall, color = if (s.commitmentUntil > now) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text("You can extend a commitment, never shorten it. The longest lock is 2 days.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            items(listOf(1 to "1 h", 6 to "6 h", 12 to "12 h", 24 to "1 day", 48 to "2 days")) { (h, label) ->
-                                AssistChip(onClick = {
-                                    val target = System.currentTimeMillis() + h * 3_600_000L
-                                    if (target > s.commitmentUntil) vm.setCommitmentUntil(target)
-                                }, label = { Text(label) })
-                            }
-                        }
-                    }
-                }
-                AnimatedVisibility(s.unlockMode == UnlockMode.CHALLENGE) {
-                    Column(Modifier.padding(top = 8.dp)) {
-                        Text("Lines to type: ${s.challengeSentences} (minimum 5)", style = MaterialTheme.typography.titleSmall)
-                        Slider(
-                            s.challengeSentences.toFloat(), { n -> vm.setChallengeSentences(n.toInt()) },
-                            valueRange = 5f..8f, steps = 2,
-                        )
-                        var custom by remember(s.customChallenge) { mutableStateOf(s.customChallenge) }
-                        OutlinedTextField(
-                            custom, { custom = it.take(1000) }, label = { Text("Custom accountability text (optional)") }, minLines = 2,
-                            modifier = Modifier.fillMaxWidth(),
-                            trailingIcon = { if (custom != s.customChallenge) IconButton(onClick = { gate.protect("Change challenge text") { vm.setCustomChallenge(custom) } }) { Icon(Icons.Rounded.Check, "Save") } },
-                        )
-                    }
-                }
+                Text("How unlocking works", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                Text(
+                    "Normal mode: to turn off or weaken protection, type a text of ${StrictModePolicy.CHALLENGE_MIN_WORDS}+ words exactly (no pasting), then wait 1 day. " +
+                        "After the wait you have 1 more day to make the change.\n" +
+                        "Strict Mode: for 2 days nothing can be turned off, weakened or uninstalled, whatever happens. After that, normal mode applies again.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             }
         }
@@ -328,13 +272,8 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 SwitchRow(
                     "Settings tamper guard", s.tamperGuard,
                     { on -> if (on) vm.setTamperGuard(true) else gate.protect("Disable tamper guard") { vm.setTamperGuard(false) } },
-                    subtitle = "While Strict Mode is on, or protection and uninstall protection are both on, covers App info, Force stop, Accessibility toggle-off and device-admin removal for ShieldHero and backs out",
+                    subtitle = "While protection is on, covers App info, Force stop, Uninstall, Accessibility toggle-off, device-admin removal, date & time and user switching, and backs out. In Strict Mode it can't be switched off",
                     icon = Icons.Rounded.HealthAndSafety,
-                )
-                SwitchRow(
-                    "Guard date & time settings", s.guardDateTime,
-                    { on -> if (on) vm.setGuardDateTime(true) else gate.protect("Allow date & time changes") { vm.setGuardDateTime(false) } },
-                    subtitle = "Stops clock changes from cutting a timer or commitment short",
                 )
                 SwitchRow(
                     "Allow emergency 5-minute pause", s.allowEmergencyPause,
@@ -358,27 +297,10 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         item { SectionHeader("Accountability partners", arrow = true) }
         item {
             BentoCard(Modifier.fillMaxWidth().testTag("partners_card")) {
-                SwitchRow(
-                    "Partner lock", s.partnerLock,
-                    { on ->
-                        if (on && partners.isEmpty()) showAddPartner = true
-                        else if (on) vm.setPartnerLock(true)
-                        else gate.protect("Turn off partner lock") { vm.setPartnerLock(false) }
-                    },
-                    subtitle = "Weakening protection needs a partner's code or an emergency cooldown", icon = Icons.Rounded.People,
+                Text(
+                    "Partners can approve a safe app at once. They can't shorten the 1-day wait or Strict Mode.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                AnimatedVisibility(s.partnerLock) {
-                    Column {
-                        Text("Emergency cooldown: ${Format.minutesLabel(s.partnerEmergencyMinutes)}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                        Slider(
-                            value = s.partnerEmergencyMinutes / 60f, valueRange = 1f..48f,
-                            onValueChange = { h ->
-                                val v = h.toInt().coerceAtLeast(1) * 60
-                                if (v >= s.partnerEmergencyMinutes) vm.setPartnerEmergencyMinutes(v)
-                            },
-                        )
-                    }
-                }
                 partners.forEach { p ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(40.dp).clip(CircleShape).background(LocalPastels.current.lavender.container), contentAlignment = Alignment.Center) {
@@ -473,11 +395,22 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     subtitle = "Blocks domains in every app with a local VPN. Turn off Private DNS in Android settings for it to work.",
                     icon = Icons.Rounded.VpnLock,
                 )
-                var dns by remember(s.upstreamDns) { mutableStateOf(s.upstreamDns) }
-                OutlinedTextField(
-                    dns, { dns = it.trim() }, label = { Text("Upstream resolver") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = { if (dns != s.upstreamDns && dns.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$"))) IconButton(onClick = { vm.setUpstreamDns(dns) }) { Icon(Icons.Rounded.Check, "Save") } },
-                )
+                Text("Filtering DNS server", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                com.shieldhero.app.domain.FilteredDns.options.forEach { o ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                            .selectable(selected = s.upstreamDns == o.ip, role = Role.RadioButton) { vm.setUpstreamDns(o.ip) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = s.upstreamDns == o.ip, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(o.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(o.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
 
@@ -543,21 +476,20 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
 
     SafeAppDialogs(show = showSafePicker, onDismiss = { showSafePicker = false }, s = s, vm = pvm, repo = c.installedApps)
 
-    if (showDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis() + 86_400_000L)
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { picked ->
-                        val end = picked + 86_399_000L // end of that day (UTC date from picker)
-                        if (end > s.commitmentUntil && end > System.currentTimeMillis()) vm.setCommitmentUntil(com.shieldhero.app.domain.StrictModePolicy.clampLockUntil(end, System.currentTimeMillis()))
-                    }
-                    showDate = false
-                }) { Text("Lock until then") }
+    if (confirmStrict) {
+        AlertDialog(
+            onDismissRequest = { confirmStrict = false },
+            icon = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text("Turn on Strict Mode for 2 days?") },
+            text = {
+                Text(
+                    "For the next 2 days you will not be able to turn off protection, pause it, remove blocks, change protection settings or uninstall ShieldHero. " +
+                        "There is no unlock, code or emergency option. It ends by itself after 2 days.",
+                )
             },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } },
-        ) { DatePicker(state) }
+            confirmButton = { Button(onClick = { vm.setStrict(true); confirmStrict = false }, modifier = Modifier.testTag("strict_confirm")) { Text("Lock for 2 days") } },
+            dismissButton = { TextButton(onClick = { confirmStrict = false }) { Text("Cancel") } },
+        )
     }
 
     if (confirmClear) {

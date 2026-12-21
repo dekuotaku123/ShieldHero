@@ -31,7 +31,7 @@ data class AppSettings(
     val unlockMode: UnlockMode = UnlockMode.INSTANT,
     val cooldownMinutes: Int = 15,
     val commitmentUntil: Long = 0,
-    val challengeSentences: Int = com.shieldhero.app.domain.StrictModePolicy.DEFAULT_CHALLENGE_LINES,
+    val challengeSentences: Int = 7, // unused since the 200-word challenge; kept for old backups
     val customChallenge: String = "",
     val unlockRequestedAt: Long = 0,
     val unlockedUntil: Long = 0,
@@ -57,7 +57,7 @@ data class AppSettings(
     /** Safe apps as "package|activeAtMillis" (see SafeApps). */
     val safeApps: Set<String> = emptySet(),
     val vpnEnabled: Boolean = false,
-    val upstreamDns: String = "1.1.1.1",
+    val upstreamDns: String = com.shieldhero.app.domain.FilteredDns.DEFAULT,
     // Appearance
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
@@ -78,6 +78,8 @@ data class AppSettings(
 ) {
     fun isPaused(now: Long) = now < pausedUntil
     fun protectionActive(now: Long) = protectionEnabled && !isPaused(now)
+    /** Strict Mode ends by itself two days after it was switched on. */
+    fun strictActive(now: Long) = strictEnabled && now < commitmentUntil
     fun focusRunning(now: Long) = focusEndsAt > now && focusPausedRemainingMs == 0L
     fun focusPaused() = focusPausedRemainingMs > 0
     fun hasFocusSession(now: Long) = focusRunning(now) || focusPaused()
@@ -94,6 +96,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val unlockMode = stringPreferencesKey("unlock_mode")
         val cooldownMinutes = intPreferencesKey("cooldown_minutes")
         val commitmentUntil = longPreferencesKey("commitment_until")
+        val strictLockMigrated = booleanPreferencesKey("strict_lock_migrated")
         val challengeSentences = intPreferencesKey("challenge_sentences")
         val customChallenge = stringPreferencesKey("custom_challenge")
         val unlockRequestedAt = longPreferencesKey("unlock_requested_at")
@@ -162,7 +165,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             redditNsfwGuard = this[K.redditNsfwGuard] ?: d.redditNsfwGuard,
             safeApps = this[K.safeApps] ?: d.safeApps,
             vpnEnabled = this[K.vpnEnabled] ?: d.vpnEnabled,
-            upstreamDns = this[K.upstreamDns] ?: d.upstreamDns,
+            upstreamDns = com.shieldhero.app.domain.FilteredDns.sanitize(this[K.upstreamDns]),
             themeMode = enumOr(this[K.themeMode], d.themeMode),
             dynamicColor = this[K.dynamicColor] ?: d.dynamicColor,
             accent = enumOr(this[K.accent], d.accent),
@@ -189,10 +192,34 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setOnboardingDone(v: Boolean) = edit { it[K.onboardingDone] = v }
     suspend fun setProtectionEnabled(v: Boolean) = edit { it[K.protectionEnabled] = v; if (v) it[K.pausedUntil] = 0L }
     suspend fun setPausedUntil(v: Long) = edit { it[K.pausedUntil] = v }
-    suspend fun setStrictEnabled(v: Boolean) = edit { it[K.strictEnabled] = v }
+    /** Switching Strict Mode on starts the two-day lock and makes sure protection is on and not paused. */
+    suspend fun setStrictEnabled(v: Boolean, now: Long = System.currentTimeMillis()) = edit {
+        it[K.strictEnabled] = v
+        if (v) {
+            it[K.commitmentUntil] = now + StrictModePolicy.STRICT_LOCK_MS
+            it[K.protectionEnabled] = true
+            it[K.pausedUntil] = 0L
+            it[K.unlockedUntil] = 0L
+            it[K.unlockRequestedAt] = 0L
+        } else {
+            it[K.commitmentUntil] = 0L
+        }
+    }
     suspend fun setUnlockMode(v: UnlockMode) = edit { it[K.unlockMode] = v.name; it[K.unlockRequestedAt] = 0L }
     suspend fun setCooldownMinutes(v: Int) = edit { it[K.cooldownMinutes] = v }
     suspend fun setCommitmentUntil(v: Long) = edit { it[K.commitmentUntil] = StrictModePolicy.clampLockUntil(v, System.currentTimeMillis()) }
+
+    /**
+     * Once, on the first start after updating from a version without the two-day Strict Mode lock:
+     * Strict Mode that was on stays on (it must not run out because of the update).
+     */
+    suspend fun migrateStrictLock(now: Long = System.currentTimeMillis()) = edit {
+        if (it[K.strictLockMigrated] == true) return@edit
+        it[K.strictLockMigrated] = true
+        StrictModePolicy.migratedStrictUntil(it[K.strictEnabled] ?: false, it[K.commitmentUntil] ?: 0L, now)?.let { until ->
+            it[K.commitmentUntil] = until
+        }
+    }
 
     /** Shortens any lock left over from older versions to the two-day maximum. */
     suspend fun capLongLocks(now: Long = System.currentTimeMillis()) = edit {
@@ -234,7 +261,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setSafeApps(v: Set<String>) = edit { it[K.safeApps] = v }
     suspend fun setContentSensitivity(v: ContentSensitivity) = edit { it[K.contentSensitivity] = v.name }
     suspend fun setVpnEnabled(v: Boolean) = edit { it[K.vpnEnabled] = v }
-    suspend fun setUpstreamDns(v: String) = edit { it[K.upstreamDns] = v }
+    suspend fun setUpstreamDns(v: String) = edit { it[K.upstreamDns] = com.shieldhero.app.domain.FilteredDns.sanitize(v) }
     suspend fun setThemeMode(v: ThemeMode) = edit { it[K.themeMode] = v.name }
     suspend fun setDynamicColor(v: Boolean) = edit { it[K.dynamicColor] = v }
     suspend fun setAccent(v: AccentPreset) = edit { it[K.accent] = v.name }
