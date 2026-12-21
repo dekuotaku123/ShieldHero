@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -142,8 +145,14 @@ private fun BlockScreen(
         breath.animateFloat(0.85f, 1.15f, infiniteRepeatable(tween(4000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "scale").value
     } else 1f
 
+    // Centred, at most a phone's width (tablets), and scrollable when the window is short
+    // (landscape, split screen, pop-up window).
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().testTag("block_overlay"),
+        contentAlignment = Alignment.Center,
+    ) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(24.dp).testTag("block_overlay"),
+        Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -189,5 +198,6 @@ private fun BlockScreen(
                 }
             }, modifier = Modifier.padding(top = 8.dp)) { Text("Emergency pause (5 min)") }
         }
+    }
     }
 }

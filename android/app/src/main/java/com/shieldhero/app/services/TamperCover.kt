@@ -91,6 +91,7 @@ class TamperCover(private val service: AccessibilityService) {
             gravity = Gravity.CENTER
             sp(this, 16f)
             setPadding(0, dp(12), 0, 0)
+            maxWidth = dp(520) // readable line length on tablets
         }
         return LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL

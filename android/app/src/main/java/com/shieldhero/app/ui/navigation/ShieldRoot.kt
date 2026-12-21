@@ -12,7 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -117,11 +123,13 @@ fun ShieldRoot(container: AppContainer, settings: AppSettings) {
         }
         AnimatedContent(screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "root") { target ->
             when (target) {
-                "lock" -> AppLockScreen(onUnlocked = { container.appLocked.value = false })
-                "onboarding" -> OnboardingScreen(
-                    isWizard = true,
-                    onDone = { scope.launch { container.settings.setOnboardingDone(true) } },
-                )
+                "lock" -> ReadableWidth(560.dp) { AppLockScreen(onUnlocked = { container.appLocked.value = false }) }
+                "onboarding" -> ReadableWidth {
+                    OnboardingScreen(
+                        isWizard = true,
+                        onDone = { scope.launch { container.settings.setOnboardingDone(true) } },
+                    )
+                }
                 else -> MainScaffold(snackbar)
             }
         }
@@ -136,11 +144,23 @@ fun MainScaffold(snackbar: SnackbarHostState, nav: NavHostController = rememberN
     val showBar = Routes.tabs.any { route.startsWith(it.route) }
     val haptics = LocalHapticFeedback.current
 
+    val goTab: (String) -> Unit = { r ->
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        nav.navigate(r) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    // Tablets, landscape and wide split-screen windows get a side rail; phones keep the bottom pill.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= WIDE_LAYOUT_MIN
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (showBar) {
+            if (showBar && !wide) {
                 // Floating pill: ink in light mode, white in dark mode. The selected tab sits in a circle.
                 Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp)) {
                     Surface(
@@ -149,27 +169,8 @@ fun MainScaffold(snackbar: SnackbarHostState, nav: NavHostController = rememberN
                     ) {
                         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Routes.tabs.forEach { tab ->
-                                val selected = route.startsWith(tab.route)
-                                val go = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    nav.navigate(tab.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                                val bubble by androidx.compose.animation.animateColorAsState(
-                                    if (selected) MaterialTheme.colorScheme.inverseOnSurface else Color.Transparent, label = "tabBubble",
-                                )
-                                val tint by androidx.compose.animation.animateColorAsState(
-                                    if (selected) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.62f),
-                                    label = "tabTint",
-                                )
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    Box(
-                                        Modifier.size(52.dp).clip(CircleShape).background(bubble).clickable(onClick = go).testTag("tab_${tab.route}"),
-                                        contentAlignment = Alignment.Center,
-                                    ) { Icon(tab.icon, tab.label, tint = tint) }
+                                    TabBubble(tab, route.startsWith(tab.route)) { goTab(tab.route) }
                                 }
                             }
                         }
@@ -178,8 +179,29 @@ fun MainScaffold(snackbar: SnackbarHostState, nav: NavHostController = rememberN
             }
         },
     ) { padding ->
+        Row(Modifier.fillMaxSize().padding(padding)) {
+            if (showBar && wide) {
+                // The same pill, standing upright at the side of the screen.
+                Box(Modifier.fillMaxHeight().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 8.dp,
+                        modifier = Modifier.testTag("side_rail"),
+                    ) {
+                        Column(
+                            Modifier.padding(6.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Routes.tabs.forEach { tab -> TabBubble(tab, route.startsWith(tab.route)) { goTab(tab.route) } }
+                        }
+                    }
+                }
+            }
+            // Screens are laid out for phone widths: on a big screen they stay a readable column in the middle.
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = READABLE_MAX).fillMaxWidth().fillMaxHeight()) {
         CompositionLocalProvider(LocalSnackbar provides snackbar) {
-            NavHost(nav, startDestination = Routes.SHIELD, modifier = Modifier.fillMaxSize().padding(padding)) {
+            NavHost(nav, startDestination = Routes.SHIELD, modifier = Modifier.fillMaxSize()) {
                 composable(Routes.SHIELD) {
                     val toTab: (String) -> Unit = { r ->
                         nav.navigate(r) {
@@ -219,5 +241,39 @@ fun MainScaffold(snackbar: SnackbarHostState, nav: NavHostController = rememberN
                 composable(Routes.PERMISSIONS) { OnboardingScreen(isWizard = false, onDone = { nav.popBackStack() }) }
             }
         }
+                }
+            }
+        }
+    }
+    }
+}
+
+/** Width from which the app switches to the tablet layout (side rail, centred content). */
+val WIDE_LAYOUT_MIN = 600.dp
+
+/** Widest a screen's content column gets on a tablet. */
+val READABLE_MAX = 760.dp
+
+/** One tab of the navigation pill; the selected tab sits in a circle. */
+@Composable
+private fun TabBubble(tab: TabDestination, selected: Boolean, onClick: () -> Unit) {
+    val bubble by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.inverseOnSurface else Color.Transparent, label = "tabBubble",
+    )
+    val tint by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.62f),
+        label = "tabTint",
+    )
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).background(bubble).clickable(onClick = onClick).testTag("tab_${tab.route}"),
+        contentAlignment = Alignment.Center,
+    ) { Icon(tab.icon, tab.label, tint = tint) }
+}
+
+/** Centres full-screen content (setup wizard, app lock) at a readable width on tablets. */
+@Composable
+fun ReadableWidth(maxWidth: androidx.compose.ui.unit.Dp = READABLE_MAX, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = maxWidth).fillMaxWidth().fillMaxHeight()) { content() }
     }
 }

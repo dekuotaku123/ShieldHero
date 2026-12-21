@@ -418,6 +418,12 @@ object BuiltInLists {
         "deactivate this device admin", "deactivate & uninstall", "deactivate and uninstall",
     )
 
+    /** Settings and SystemUI screens that add or switch to another user (tablets): rules don't follow other users. */
+    val userSwitchKeywords = listOf(
+        "multiple users", "allow multiple users", "add guest", "switch to guest", "add user", "add new user",
+        "switch user", "allow user switching", "guest mode",
+    )
+
     val dateTimeKeywords = listOf("automatic date", "set date", "set time", "date & time", "date and time")
 }
 

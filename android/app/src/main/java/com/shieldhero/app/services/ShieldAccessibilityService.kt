@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import com.shieldhero.app.container
 import com.shieldhero.app.data.db.RuleEntity
@@ -97,6 +98,9 @@ class ShieldAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
         if (isSafeApp(pkg)) return
+        if (pkg == SYSTEM_UI && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            isUserSwitcher(event) && guardActive(System.currentTimeMillis())
+        ) { onTamper(); return }
         // Settings screens are checked at once (a protected toggle must be covered before it can be tapped).
         val settingsApp = pkg in BuiltInLists.settingsPackages
         when (event.eventType) {
@@ -193,9 +197,40 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     private fun checkActiveWindow() {
         if (frontPkg in BuiltInLists.settingsPackages) { requestSettingsCheck(); return }
-        val p = rootInActiveWindow?.packageName?.toString() ?: return
-        if (p == packageName || isSafeApp(p)) return
-        contentCheck(p)
+        val p = rootInActiveWindow?.packageName?.toString()
+        if (p != null && p != packageName && !isSafeApp(p)) contentCheck(p)
+        checkOtherWindows(p)
+    }
+
+    private var otherWindowsCheckedAt = 0L
+
+    /**
+     * Split screen and pop-up (freeform) windows, common on tablets, show apps beside the focused
+     * one. A blocked app or a Settings page sitting in the other pane is caught here.
+     */
+    private fun checkOtherWindows(activePkg: String?) {
+        val now = SystemClock.uptimeMillis()
+        if (now - otherWindowsCheckedAt < OTHER_WINDOWS_MS) return
+        otherWindowsCheckedAt = now
+        val others = otherAppRoots().mapNotNull { it.packageName?.toString() }.distinct()
+        for (pkg in others) {
+            if (pkg == activePkg || pkg == packageName || pkg == SYSTEM_UI || isSafeApp(pkg)) continue
+            if (pkg in BuiltInLists.settingsPackages) requestSettingsCheck() else onForegroundApp(pkg)
+        }
+    }
+
+    /** Roots of the app windows on screen other than the focused one (empty on a phone in full screen). */
+    private fun otherAppRoots(): List<AccessibilityNodeInfo> = runCatching {
+        windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isActive }.mapNotNull { it.root }
+    }.getOrDefault(emptyList())
+
+    /** SystemUI's user switcher (quick settings / lock screen): a guest or second user has none of these rules. */
+    private fun isUserSwitcher(event: AccessibilityEvent): Boolean {
+        val cls = event.className?.toString().orEmpty()
+        if (cls.contains("UserSwitch", ignoreCase = true)) return true
+        // Only the switcher's own entries: the shade's user button ("switch user") must not count.
+        val text = event.text.joinToString(" ").lowercase()
+        return text.contains("add guest") || text.contains("add user")
     }
 
     // While a Settings app is in front, look again every SETTINGS_WATCH_MS even without events,
@@ -513,6 +548,9 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     private enum class Verdict { TAMPER, SAFE, LEFT_SETTINGS }
 
+    /** [settingsFocused] is false when the Settings page sits in an unfocused split-screen pane or pop-up window. */
+    private class SettingsRead(val verdict: Verdict, val activePkg: String?, val settingsFocused: Boolean = true)
+
     /** Reads the front Settings screen on [guardWorker]; at most one read is queued at a time. */
     private fun requestSettingsCheck() {
         if (settingsCheckQueued) return
@@ -520,28 +558,38 @@ class ShieldAccessibilityService : AccessibilityService() {
         runCatching {
             guardWorker.execute {
                 settingsCheckQueued = false
-                val v = runCatching { evaluateSettingsScreen() }.getOrNull() ?: return@execute
-                handler.post { applyVerdict(v) }
+                val r = runCatching { evaluateSettingsScreen() }.getOrNull() ?: return@execute
+                handler.post { applyVerdict(r) }
             }
         }.onFailure { settingsCheckQueued = false }
     }
 
-    private fun evaluateSettingsScreen(): Verdict? {
+    private fun evaluateSettingsScreen(): SettingsRead? {
         val now = System.currentTimeMillis()
-        if (!guardActive(now)) return Verdict.SAFE
-        val root = rootInActiveWindow ?: return null
-        val pkg = root.packageName?.toString() ?: return null
-        if (pkg !in BuiltInLists.settingsPackages) return Verdict.LEFT_SETTINGS
+        val active = rootInActiveWindow
+        val activePkg = active?.packageName?.toString()
+        if (!guardActive(now)) return SettingsRead(Verdict.SAFE, activePkg)
+        // Split screen / pop-up windows: Settings may be on screen without being the focused window.
+        val focused = activePkg in BuiltInLists.settingsPackages
+        val root = (if (focused) active else otherAppRoots().firstOrNull { it.packageName?.toString() in BuiltInLists.settingsPackages })
+            ?: return if (activePkg == null) null else SettingsRead(Verdict.LEFT_SETTINGS, activePkg)
         val dt = applicationContext.container.engine.settings()?.guardDateTime == true
-        return if (isTamperScreen(root, dt)) Verdict.TAMPER else Verdict.SAFE
+        return SettingsRead(if (isTamperScreen(root, dt)) Verdict.TAMPER else Verdict.SAFE, activePkg, focused)
     }
 
-    private fun applyVerdict(v: Verdict) {
-        when (v) {
-            Verdict.TAMPER -> onTamper()
+    private fun applyVerdict(r: SettingsRead) {
+        when (r.verdict) {
+            // BACK would go to the focused app, not to Settings in the other pane: go home instead.
+            Verdict.TAMPER -> onTamper(goHome = !r.settingsFocused)
             // A cover put up at the tap stays until the next page has had time to open.
             Verdict.SAFE -> if (SystemClock.uptimeMillis() >= preCoverUntil) tamperCover.hide()
             Verdict.LEFT_SETTINGS -> tamperCover.hide()
+        }
+        // Settings left open in one pane while another app is used: watch that app again as usual.
+        val a = r.activePkg
+        if (a != null && a !in BuiltInLists.settingsPackages && a != SYSTEM_UI && a != packageName && frontPkg in BuiltInLists.settingsPackages) {
+            frontPkg = a
+            scheduleContentCheck(a, 0)
         }
     }
 
@@ -555,6 +603,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val text = collectText(root).lowercase()
         if (guardDateTime && BuiltInLists.dateTimeKeywords.any { text.contains(it) }) return true
+        // Adding or switching to another user (common on tablets) would leave every rule behind.
+        if (BuiltInLists.userSwitchKeywords.any { text.contains(it) }) return true
         val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
         val mentionsUs = text.contains(appName)
         val killDialog = BuiltInLists.tamperDialogCues.any { text.contains(it) } || text.contains("stop $appName") || text.contains("turn off $appName")
@@ -610,7 +660,7 @@ class ShieldAccessibilityService : AccessibilityService() {
      * If the protected screen is still there, backs out again; after that, goes home.
      * No activity launch is needed, so MIUI's background-start restrictions don't get in the way.
      */
-    private fun onTamper() {
+    private fun onTamper(goHome: Boolean = false) {
         val now = System.currentTimeMillis()
         // The watch loop, events and the re-check can all fire together: act once per moment.
         if (now - tamperRoundAt < TAMPER_MIN_GAP_MS) { tamperCover.show("This setting is locked by ShieldHero."); return }
@@ -624,7 +674,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
         tamperRound = if (now - tamperRoundAt < TAMPER_ROUND_WINDOW_MS) tamperRound + 1 else 0
         tamperRoundAt = now
-        performGlobalAction(if (tamperRound >= MAX_TAMPER_BACKS) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
+        performGlobalAction(if (goHome || tamperRound >= MAX_TAMPER_BACKS) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
         // Re-check once the previous screen has settled; the cover stays up meanwhile.
         handler.postDelayed({ requestSettingsCheck() }, TAMPER_RECHECK_MS)
     }
@@ -680,6 +730,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val TAMPER_MIN_GAP_MS = 450L
         private const val PRE_COVER_MS = 1_200L
         private const val SYSTEM_UI = "com.android.systemui"
+        private const val OTHER_WINDOWS_MS = 1_000L
         private const val TAMPER_ROUND_WINDOW_MS = 4_000L
         private const val MAX_TAMPER_BACKS = 2
         private val REDDIT_NSFW_CUES = listOf("NSFW", "18+", "Mature content", "over 18")

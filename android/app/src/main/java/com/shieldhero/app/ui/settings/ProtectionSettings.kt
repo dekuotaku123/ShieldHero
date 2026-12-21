@@ -78,7 +78,7 @@ fun LazyListScope.protectionSection(
             val adultOn = "adult" in s.enabledCategories
             SwitchRow(
                 title = "Scan pages for explicit content",
-                subtitle = if (adultOn) "Blocks sites whose text is explicit even if no list knows them. Runs on your phone; detected sites are added to your blocklist."
+                subtitle = if (adultOn) "Blocks sites whose text is explicit even if no list knows them. Runs on your device; detected sites are added to your blocklist."
                 else "Turn on the Adult content category (Blocklist → Websites) to use this.",
                 checked = s.contentScan && adultOn,
                 onCheckedChange = { v -> if (v) vm.setContentScan(true) else gate.protect("Turn off page scanning") { vm.setContentScan(false) } },
@@ -147,7 +147,7 @@ fun LazyListScope.protectionSection(
             )
             if (browsers.isNotEmpty()) {
                 Text(
-                    "Browsers on this phone", style = MaterialTheme.typography.labelLarge,
+                    "Browsers on this device", style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp),
                 )
             }

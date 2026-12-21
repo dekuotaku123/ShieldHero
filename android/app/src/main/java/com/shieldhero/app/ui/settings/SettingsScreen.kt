@@ -602,7 +602,7 @@ private fun AddPartnerDialog(onDismiss: () -> Unit, onAdd: (String, String) -> U
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it.take(60) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.testTag("partner_name"))
                 OutlinedTextField(email, { email = it.trim().take(120) }, label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.testTag("partner_email"))
-                Text("A one-time approval code is generated for them. Everything stays on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("A one-time approval code is generated for them. Everything stays on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { Button(onClick = { onAdd(name, email) }, enabled = valid, modifier = Modifier.testTag("partner_save")) { Text("Create code") } },

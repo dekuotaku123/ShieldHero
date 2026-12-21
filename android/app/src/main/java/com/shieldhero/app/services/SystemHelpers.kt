@@ -27,8 +27,8 @@ enum class SetupItem(val title: String, val description: String, val required: B
     NOTIFICATIONS("Notifications", "Live focus timer, schedule alerts and streak milestones.", true),
     USAGE("Usage access", "Needed for per-app daily time limits and screen-time insights.", false),
     DEVICE_ADMIN("Uninstall protection", "Device administrator: ShieldHero can't be uninstalled until this is turned off.", false),
-    BATTERY("Ignore battery optimisation", "Keeps protection alive in the background on aggressive phones.", false),
-    VPN("DNS filter (local VPN)", "Optional on-device DNS filter that blocks domains in every app. No traffic leaves your phone through us.", false),
+    BATTERY("Ignore battery optimisation", "Keeps protection alive in the background on aggressive phones and tablets.", false),
+    VPN("DNS filter (local VPN)", "Optional on-device DNS filter that blocks domains in every app. No traffic leaves your device through us.", false),
     AUTOSTART(
         "Autostart (Xiaomi)",
         "MIUI / HyperOS won't restart ShieldHero after a reboot or when it is cleared from memory unless Autostart is on. " +

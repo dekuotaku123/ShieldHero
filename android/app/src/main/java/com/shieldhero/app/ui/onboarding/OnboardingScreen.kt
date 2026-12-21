@@ -132,7 +132,7 @@ fun OnboardingScreen(isWizard: Boolean, onDone: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 Text(if (isWizard) "Set up your shield" else "Permission diagnostics", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Everything runs on this phone. Every feature is free, with nothing to unlock.",
+                    "Everything runs on this device. Every feature is free, with nothing to unlock.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
