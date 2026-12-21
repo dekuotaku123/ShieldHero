@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ShieldHero
+Comment=Status, blocklist, pause and turn off
+Exec=/usr/local/bin/shieldhero open
+Icon=/opt/shieldhero/ui/icon.svg
+Terminal=false
+Categories=Utility;Security;

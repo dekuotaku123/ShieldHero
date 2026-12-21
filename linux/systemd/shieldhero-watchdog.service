@@ -1,0 +1,6 @@
+[Unit]
+Description=Keeps ShieldHero Linux running
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'systemctl unmask shieldhero.service >/dev/null 2>&1; systemctl enable shieldhero.service >/dev/null 2>&1; systemctl is-active --quiet shieldhero.service || systemctl start shieldhero.service'

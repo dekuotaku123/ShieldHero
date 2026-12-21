@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShieldHero</title>
+<style>
+  :root {
+    --board: #ECEBE8; --tile: #fff; --ink: #111114; --muted: #6b6878; --line: rgba(17,17,20,.12);
+    --lav: #B9A6F7; --orange: #FDB45C; --pink: #F57BCD; --blue: #8E9CF4; --mint: #A6E7BD;
+    --lime: #D3E38A; --yellow: #FFD25E; --stone: #DDDCD5; --coral: #F4654F; --accent: #F2401D;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --board: #0A0A0C; --tile: #1C1C21; --ink: #F4F3EF; --muted: #A8A6B3; --line: rgba(244,243,239,.14); --accent: #FF5A3C; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--board); color: var(--ink); font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1, h2, h3, .big { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.02em; margin: 0; }
+  h1 { font-size: 40px; font-weight: 800; }
+  h2 { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 30px 4px 12px; }
+  h2::after { content: "↗"; margin-left: auto; font-size: 18px; }
+  .top { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+  .badge { width: 52px; height: 52px; border-radius: 50%; background: #111114; display: grid; place-items: center; flex: none; }
+  .sub { color: var(--muted); }
+  .grid { display: grid; gap: 14px; }
+  .g-hero { grid-template-columns: 1.6fr 1fr; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 760px) { .g-hero, .g3 { grid-template-columns: 1fr; } }
+  .card { border-radius: 30px; padding: 22px; background: var(--tile); }
+  .hero { background: var(--lav); color: #111114; position: relative; overflow: hidden; min-height: 250px; }
+  .hero.off { background: var(--stone); }
+  .hero .big { font-size: 44px; font-weight: 800; line-height: 1.05; margin: 6px 0 8px; }
+  .hero .flower { position: absolute; right: -10px; top: 18px; width: 170px; height: 170px; }
+  .hero p { max-width: 60%; margin: 0; opacity: .75; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .hero .row { position: absolute; left: 22px; right: 22px; bottom: 22px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; }
+  .b-ink { background: #111114; color: #fff; }
+  .b-soft { background: rgba(255,255,255,.75); color: #111114; }
+  .b-accent { background: var(--accent); color: #fff; }
+  .b-line { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .45; cursor: default; }
+  .ink { background: var(--ink); color: var(--board); }
+  .ink .sub { color: inherit; opacity: .65; }
+  .stat .label { font-weight: 600; font-size: 14px; }
+  .stat .val { font-size: 40px; font-weight: 800; margin-top: 18px; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--accent); margin-right: 6px; }
+  .toggle { display: flex; align-items: center; gap: 14px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
+  .toggle:last-child { border-bottom: 0; }
+  .toggle div { flex: 1; }
+  .switch { width: 52px; height: 30px; border-radius: 999px; background: var(--line); position: relative; flex: none; cursor: pointer; border: 0; padding: 0; }
+  .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { left: 26px; }
+  .sites { display: grid; gap: 10px; }
+  .site { display: flex; align-items: center; gap: 10px; border-radius: 24px; padding: 12px 12px 12px 18px; color: #111114; }
+  .site b { flex: 1; font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+  .round { width: 40px; height: 40px; border-radius: 50%; background: #111114; color: #fff; display: grid; place-items: center; padding: 0; font-size: 18px; }
+  input, textarea, select { font: inherit; color: var(--ink); background: var(--tile); border: 1px solid var(--line); border-radius: 999px; padding: 11px 18px; outline: none; }
+  textarea { border-radius: 18px; width: 100%; min-height: 170px; resize: vertical; }
+  .add { display: flex; gap: 8px; margin-bottom: 12px; }
+  .add input { flex: 1; }
+  .events { font: 12.5px/1.6 Consolas, monospace; color: var(--muted); max-height: 260px; overflow: auto; white-space: pre-wrap; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; place-items: center; padding: 20px; }
+  .modal.show { display: grid; }
+  .sheet { background: var(--tile); border-radius: 30px; padding: 26px; max-width: 640px; width: 100%; }
+  .copy { background: var(--board); border-radius: 18px; padding: 14px 16px; white-space: pre-wrap; user-select: none; -webkit-user-select: none; margin: 12px 0; font-weight: 500; }
+  .err { color: var(--accent); min-height: 22px; margin-top: 6px; }
+  .adapters { margin-top: 10px; font-size: 13px; }
+  .chip { display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.75); font-size: 13px; font-weight: 600; color: #111114; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="badge"><svg width="30" height="30" viewBox="0 0 108 108"><path fill="#fff" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#111114"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#111114"/></svg></div>
+    <div style="flex:1"><h1>ShieldHero</h1><div class="sub" id="today"></div></div>
+  </div>
+
+  <div class="grid g-hero">
+    <div class="card hero" id="hero">
+      <svg class="flower" viewBox="0 0 100 100" aria-hidden="true"><g fill="#F08A24"><circle cx="50" cy="50" r="30"/><g id="petals"></g></g><path fill="#fff" d="M50 34c4 2.3 8 3.3 11.5 3.3v8.4c0 7.4-5.4 12.2-11.5 14.8-6.1-2.6-11.5-7.4-11.5-14.8v-8.4c3.5 0 7.5-1 11.5-3.3z"/></svg>
+      <div class="sub" style="color:#111114;opacity:.7;font-weight:600" id="heroLabel">Whole-computer shield</div>
+      <div class="big" id="heroTitle">Loading…</div>
+      <p id="heroText"></p>
+      <div class="row" id="heroActions"></div>
+    </div>
+    <div class="card ink stat">
+      <div class="label">Locked DNS <span style="float:right">↗</span></div>
+      <div class="val" id="dnsVal">–</div>
+      <div class="sub" id="dnsSub"></div>
+      <div class="adapters sub" id="adapters"></div>
+    </div>
+  </div>
+
+  <div class="grid g3" style="margin-top:14px">
+    <div class="card stat"><div class="label">Built-in sites</div><div class="val" id="builtIn">–</div><div class="sub">Plus Cloudflare's family filter</div></div>
+    <div class="card stat"><div class="label">Your sites</div><div class="val" id="customCount">–</div><div class="sub">Blocked in every browser</div></div>
+    <div class="card stat"><div class="label">Browsers</div><div class="val" style="color:var(--accent)">4</div><div class="sub">Brave, Chrome, Edge, Firefox protected; others are closed</div></div>
+  </div>
+
+  <h2>Protection settings</h2>
+  <div class="card">
+    <div class="toggle"><div><b>Lock DNS to the family filter</b><div class="sub">Every DNS query is redirected to 1.1.1.3 (nftables). DNS-over-TLS and public DNS servers are blocked.</div></div><button class="switch" id="sw_lockDns"></button></div>
+    <div class="toggle"><div><b>Close other browsers</b><div class="sub">Opera, Vivaldi, Tor Browser, Flatpak browsers and other forks could skip the rules, so they are closed when they start.</div></div><button class="switch" id="sw_blockOtherBrowsers"></button></div>
+    <div class="toggle"><div><b>Lines to type to unlock</b><div class="sub">Needed to pause, turn off, remove a site or loosen a setting. Lowering it also needs the challenge.</div></div>
+      <select id="lines"><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></div>
+    <div class="toggle"><div><b>Always on in browsers</b><div class="sub">SafeSearch (Google, Bing, DuckDuckGo), YouTube Restricted Mode, no incognito / InPrivate / guest windows, browser "secure DNS" locked off.</div></div><span class="chip">Locked</span></div>
+  </div>
+
+  <h2>Your blocklist</h2>
+  <div class="add"><input id="newSite" placeholder="Add a website, e.g. example.com"><button class="b-ink" id="addBtn">＋ Add</button></div>
+  <div class="sites" id="sites"></div>
+
+  <h2>Recent activity</h2>
+  <div class="card"><div class="events" id="events"></div></div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h3 style="font-size:24px" id="mTitle">Type to continue</h3>
+    <div class="sub">Type the text below exactly (copy and paste are off). Take a breath while you do.</div>
+    <div class="copy" id="mText"></div>
+    <textarea id="mInput" spellcheck="false" autocomplete="off"></textarea>
+    <div class="err" id="mErr"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:8px">
+      <button class="b-line" id="mCancel">Cancel</button>
+      <button class="b-accent" id="mOk">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const token = new URLSearchParams(location.search).get('t') || '';
+const $ = id => document.getElementById(id);
+const colors = ['var(--lime)', 'var(--yellow)', 'var(--stone)', 'var(--coral)'];
+let state = null;
+
+(function petals() {
+  let g = '';
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6, x = 50 + Math.cos(a) * 32, y = 50 + Math.sin(a) * 32;
+    g += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9"/>`;
+  }
+  $('petals').innerHTML = g;
+})();
+$('today').textContent = 'Today ' + new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined && path === '/api/status' ? 'GET' : 'POST',
+    headers: { 'X-Token': token, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await r.text();
+  try { return JSON.parse(t); } catch { throw new Error(t); }
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function render(s) {
+  state = s;
+  const paused = s.enabled && !s.active;
+  const hero = $('hero');
+  hero.classList.toggle('off', !s.active);
+  $('heroTitle').innerHTML = s.active ? 'Protection<br>is on' : paused ? 'Taking a<br>breather' : 'Protection<br>is off';
+  $('heroText').textContent = s.active ? 'Filtering every browser and app on this computer.'
+    : paused ? 'Back on at ' + new Date(s.pausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.'
+    : 'Nothing is filtered. ShieldHero can be uninstalled now.';
+  const acts = $('heroActions');
+  acts.innerHTML = '';
+  if (s.active) {
+    [15, 30, 60].forEach(m => acts.appendChild(btn('Pause ' + m + 'm', 'b-soft', () => challenge('Pause for ' + m + ' minutes', 'pause', { minutes: m }))));
+    acts.appendChild(btn('Turn off', 'b-ink', () => challenge('Turn protection off', 'off', {})));
+  } else {
+    acts.appendChild(btn(paused ? 'Resume now' : 'Turn on', 'b-ink', () => act(paused ? 'resume' : 'on', {})));
+  }
+  const locked = s.adapters.filter(a => a.locked).length;
+  $('dnsVal').textContent = s.active && s.lockDns ? (locked + '/' + s.adapters.length) : 'Off';
+  $('dnsSub').innerHTML = s.active && s.lockDns ? '<span class="dot"></span>Family filter 1.1.1.3' : 'Automatic DNS';
+  $('adapters').innerHTML = s.adapters.map(a => esc(a.name) + ': ' + esc(a.dns || '–')).join('<br>');
+  $('builtIn').textContent = s.builtInCount;
+  $('customCount').textContent = s.custom.length;
+  for (const k of ['lockDns', 'blockOtherBrowsers']) $('sw_' + k).classList.toggle('on', !!s[k]);
+  $('lines').value = String(s.challengeLines);
+  $('sites').innerHTML = s.custom.length ? '' : '<div class="sub" style="padding:8px 4px">No sites yet. The built-in list and the family filter already cover the big ones.</div>';
+  s.custom.forEach((d, i) => {
+    const row = document.createElement('div');
+    row.className = 'site'; row.style.background = colors[i % 4];
+    row.innerHTML = `<b>${esc(d)}</b><span class="chip">Blocked</span>`;
+    row.appendChild(btn('🗑', 'round', () => challenge('Remove ' + d, 'remove', { domain: d })));
+    $('sites').appendChild(row);
+  });
+  $('events').textContent = s.events.join('\n');
+}
+
+function btn(label, cls, onClick) { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = onClick; return b; }
+
+async function refresh() { try { render(await api('/api/status')); } catch (e) { $('heroTitle').textContent = 'Service not reachable'; } }
+
+async function act(action, body) {
+  const r = await api('/api/do/' + action, body);
+  if (!r.ok) throw new Error(r.error || 'Failed');
+  setTimeout(refresh, 600);
+}
+
+let pending = null;
+async function challenge(title, action, body) {
+  const c = await api('/api/challenge', {});
+  pending = { action, body, id: c.id };
+  $('mTitle').textContent = title;
+  $('mText').textContent = c.text;
+  $('mInput').value = ''; $('mErr').textContent = '';
+  $('modal').classList.add('show');
+  $('mInput').focus();
+}
+$('mInput').addEventListener('paste', e => e.preventDefault());
+$('mInput').addEventListener('drop', e => e.preventDefault());
+$('mCancel').onclick = () => { $('modal').classList.remove('show'); pending = null; refresh(); };
+$('mOk').onclick = async () => {
+  if (!pending) return;
+  try {
+    await act(pending.action, Object.assign({}, pending.body, { id: pending.id, answer: $('mInput').value }));
+    $('modal').classList.remove('show'); pending = null;
+  } catch (e) { $('mErr').textContent = e.message; }
+};
+
+for (const k of ['lockDns', 'blockOtherBrowsers']) {
+  $('sw_' + k).onclick = () => {
+    const on = !state[k];
+    if (on) act('setting', { key: k, value: true }); else challenge('Turn off "' + (k === 'lockDns' ? 'Lock DNS' : 'Close other browsers') + '"', 'setting', { key: k, value: false });
+  };
+}
+$('lines').onchange = () => {
+  const v = +$('lines').value;
+  if (v >= state.challengeLines) act('lines', { value: v }); else challenge('Lower the challenge to ' + v + ' lines', 'lines', { value: v });
+};
+$('addBtn').onclick = async () => {
+  const v = $('newSite').value.trim();
+  if (!v) return;
+  try { await act('add', { domain: v }); $('newSite').value = ''; } catch (e) { alert(e.message); }
+};
+$('newSite').addEventListener('keydown', e => { if (e.key === 'Enter') $('addBtn').click(); });
+
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 10000);
+</script>
+</body>
+</html>
