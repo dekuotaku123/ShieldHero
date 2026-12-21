@@ -75,10 +75,6 @@ class BlocklistViewModel(private val c: AppContainer, initialProfile: Long) : Vi
     }
 
     /** Returns an error message, or null on success. */
-    /** Built-in words of the enabled categories (what the allowlist can override). */
-    fun builtInWords(enabledCategories: Set<String>): List<String> =
-        enabledCategories.mapNotNull { com.shieldhero.app.domain.BuiltInLists.category(it) }.flatMap { it.keywords }.distinct().sorted()
-
     /** Adds words to the allowlist (one per line). Returns an error message or null. */
     suspend fun allowKeywords(text: String): String? {
         val lines = text.split('\n', '\r', ',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()

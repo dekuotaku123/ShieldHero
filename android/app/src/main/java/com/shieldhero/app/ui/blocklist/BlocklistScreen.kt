@@ -134,7 +134,6 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
         val weakening = if (isAllow(r)) enabled else !enabled
         if (!weakening) vm.setEnabled(r, enabled) else gate.protect("${if (enabled) "Enable" else "Disable"} ${r.label ?: r.value}") { vm.setEnabled(r, enabled) }
     }
-    var showBuiltInWords by rememberSaveable { mutableStateOf(false) }
 
     fun countFor(t: BlockTab) = when (t) {
         BlockTab.APPS -> inProfile.count { it.type == RuleType.APP }
@@ -284,30 +283,6 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                         ruleList(inProfile.filter { it.type == RuleType.ALLOW_KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No allowlisted words", ::toggleRule, ::deleteRule)
                     } else {
                         ruleList(inProfile.filter { it.type == RuleType.KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No keywords yet", ::toggleRule, ::deleteRule)
-                        val allowedSet = inProfile.filter { it.type == RuleType.ALLOW_KEYWORD && it.enabled }.map { it.value.lowercase() }.toSet()
-                        val allowedNoSpace = allowedSet.map { it.replace(" ", "") }.toSet()
-                        val builtIn = vm.builtInWords(settings?.enabledCategories ?: emptySet()).filter { query.isBlank() || it.contains(query, true) }
-                        item {
-                            BentoCard(Modifier.fillMaxWidth()) {
-                                com.shieldhero.app.ui.common.NavRow(
-                                    title = "Built-in words (${builtIn.size})",
-                                    subtitle = if (showBuiltInWords) "Tap Allow to stop a built-in word from blocking" else "From your enabled categories. Tap to show",
-                                    modifier = Modifier.testTag("builtin_words_toggle"),
-                                    onClick = { showBuiltInWords = !showBuiltInWords },
-                                )
-                            }
-                        }
-                        if (showBuiltInWords) items(builtIn, key = { "bw_$it" }) { w ->
-                            val allowed = w in allowedSet || w.replace(" ", "") in allowedNoSpace
-                            Row(Modifier.fillMaxWidth().padding(start = 12.dp).testTag("builtin_word_$w"), verticalAlignment = Alignment.CenterVertically) {
-                                Text(w, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                if (allowed) Text("Allowed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-                                else TextButton(
-                                    onClick = { gate.protect("Allow \"$w\"") { scope.launch { vm.allowKeywords(w) } } },
-                                    modifier = Modifier.testTag("allow_word_$w"),
-                                ) { Text("Allow") }
-                            }
-                        }
                     }
                 }
                 BlockTab.FEEDS -> {
