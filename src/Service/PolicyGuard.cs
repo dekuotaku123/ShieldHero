@@ -56,12 +56,16 @@ namespace ShieldHeroPC
             return list;
         }
 
+        /// <summary>SHIELDHERO_POLICY_ROOT (e.g. Software\ShieldHeroPCTest) makes tests write under HKCU instead of HKLM.</summary>
+        static readonly string TestRoot = Environment.GetEnvironmentVariable("SHIELDHERO_POLICY_ROOT");
+
         public void Enforce(bool on, IList<string> blocked, bool dryRun, List<string> report)
         {
-            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var hklm = RegistryKey.OpenBaseKey(TestRoot != null ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, RegistryView.Registry64))
             {
                 foreach (var b in Browsers())
                 {
+                    if (TestRoot != null) b.Key = TestRoot + "\\" + b.Key;
                     try
                     {
                         int changes = on ? Apply(hklm, b, blocked, dryRun) : Remove(hklm, b, dryRun);

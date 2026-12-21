@@ -18,7 +18,9 @@ namespace ShieldHeroPC
         public const string Begin = "# >>> ShieldHero PC (managed automatically, do not edit)";
         public const string End = "# <<< ShieldHero PC";
 
-        public static string HostsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"drivers\etc\hosts");
+        // SHIELDHERO_HOSTS lets tests use a scratch copy instead of the real hosts file.
+        public static string HostsPath = Environment.GetEnvironmentVariable("SHIELDHERO_HOSTS") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"drivers\etc\hosts");
 
         /// <summary>SafeSearch target -> hosts that should resolve to it.</summary>
         public static readonly Dictionary<string, string[]> SafeMap = new Dictionary<string, string[]>
@@ -121,7 +123,7 @@ namespace ShieldHeroPC
                 var attrs = File.Exists(HostsPath) ? File.GetAttributes(HostsPath) : FileAttributes.Normal;
                 if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(HostsPath, attrs & ~FileAttributes.ReadOnly);
                 File.WriteAllText(HostsPath, wanted, new UTF8Encoding(false));
-                DnsGuard.Run("ipconfig.exe", "/flushdns");
+                if (Environment.GetEnvironmentVariable("SHIELDHERO_HOSTS") == null) DnsGuard.Run("ipconfig.exe", "/flushdns");
                 Log.Write(on ? "Hosts file blocklist applied" : "Hosts file blocklist removed");
             }
             catch (Exception e)

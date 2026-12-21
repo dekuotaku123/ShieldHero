@@ -67,6 +67,25 @@ namespace ShieldHeroPC
                     foreach (var line in report) Console.WriteLine(line);
                     return 0;
                 }
+                case "--demo":
+                {
+                    // Control page on a scratch data folder; guards only simulate. For testing the UI and API.
+                    var shield = new Shield { Simulate = true };
+                    shield.Start();
+                    var server = new ControlServer(shield);
+                    server.Start();
+                    Console.WriteLine("DEMO http://127.0.0.1:" + ControlServer.Port + "/?t=" + ControlServer.EnsureToken());
+                    System.Threading.Thread.Sleep(args.Length > 1 ? int.Parse(args[1]) * 1000 : System.Threading.Timeout.Infinite);
+                    server.Dispose();
+                    shield.Dispose();
+                    return 0;
+                }
+                case "--sleep":
+                    // Helper for the integration test's fake browser programs.
+                    System.Threading.Thread.Sleep(int.Parse(args[1]) * 1000);
+                    return 0;
+                case "--integration":
+                    return IntegrationTest.Run();
                 case "--self-test":
                     return SelfTest.Run();
                 case "--console":

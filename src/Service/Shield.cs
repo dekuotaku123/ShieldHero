@@ -23,6 +23,8 @@ namespace ShieldHeroPC
         Settings settings;
         Challenge challenge;
         bool? lastActive;
+        /// <summary>Demo mode: the control page works, but every guard only reports (nothing on the PC changes).</summary>
+        public bool Simulate;
         int tickCount;
 
         public Shield()
@@ -37,7 +39,7 @@ namespace ShieldHeroPC
         public void Start()
         {
             Log.Write("ShieldHero PC started (" + BuiltIn.Count + " built-in sites)");
-            Browsers.Start();
+            if (!Simulate) Browsers.Start();
             NetworkChange.NetworkAddressChanged += (s, e) => Kick(2000);
             NetworkChange.NetworkAvailabilityChanged += (s, e) => Kick(2000);
             timer = new Timer(_ => Tick(false, null), null, 0, TickMs);
@@ -48,6 +50,7 @@ namespace ShieldHeroPC
         /// <summary>One enforcement pass. With dryRun nothing is changed; the report says what would be.</summary>
         public void Tick(bool dryRun, List<string> report)
         {
+            if (Simulate) dryRun = true;
             if (!Monitor.TryEnter(gate, dryRun ? 30000 : 0)) return;
             try
             {
