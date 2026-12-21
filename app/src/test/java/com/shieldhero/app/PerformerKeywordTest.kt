@@ -78,6 +78,7 @@ class PerformerKeywordTest {
             "https://www.superchatlive.com/", "https://m.kamababa.desi/video/1", "https://xvideos.com.mx/x",
             "https://danbooru.donmai.us/posts", "https://comics.8muses.com/comics", "https://desimms.com.co/a",
             "https://www.fuckpassvr.com/", "https://femjoy.com/", "https://f95zone.to/threads/1",
+            "https://aagmaal.pro/x", "https://www.javtiful.com/v", "https://julesjordan.com/",
         ).forEach { assertTrue(it, dm.match(it) is com.shieldhero.app.domain.DomainVerdict.Blocked) }
         assertTrue(adult.domains.size == adult.domains.distinct().size)
         // Normal sites must stay reachable.
