@@ -1,5 +1,6 @@
 package com.shieldhero.app.ui.settings
 
+import com.shieldhero.app.container
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
@@ -283,6 +284,26 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                         "Locks its tile in Control Center / quick settings and covers the screen that offers it, so the battery page with that option is locked too. Normal Battery saver still works",
                     icon = Icons.Rounded.BatteryAlert,
                 )
+                // What the cloned-browser check sees (Dual apps, work profiles, Secure Folder, Private Space).
+                val cloneScan = remember(nowTick) { runCatching { context.container.clones.current() }.getOrNull() }
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.HealthAndSafety, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Cloned apps check", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            when {
+                                cloneScan == null -> "Checking…"
+                                cloneScan.browsers.isNotEmpty() -> "Blocked until their copies are removed: " + cloneScan.browsers.joinToString { it.label } +
+                                    ". Other profiles seen: ${cloneScan.profiles} (${cloneScan.apps} apps)."
+                                else -> "No cloned browsers. Other profiles seen: ${cloneScan.profiles} (${cloneScan.apps} apps). " +
+                                    "A browser copied into Dual apps, a work profile or Secure Folder (or preinstalled there) is blocked in every copy until the copy is removed."
+                            },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("clone_scan"),
+                        )
+                    }
+                }
                 SwitchRow(
                     "Allow emergency 5-minute pause", s.allowEmergencyPause,
                     { on -> if (!on) vm.setAllowEmergencyPause(false) else gate.protect("Allow emergency pauses") { vm.setAllowEmergencyPause(true) } },

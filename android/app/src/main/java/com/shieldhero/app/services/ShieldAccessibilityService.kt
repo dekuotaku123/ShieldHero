@@ -74,6 +74,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         _running.value = true
         worker.execute { runCatching { applicationContext.container.installedApps.browserPackages() } } // warm the cache
+        applicationContext.container.clones.startWatching()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -158,6 +159,15 @@ class ShieldAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (!c.engine.protectionActive(now)) return
         val policy = c.engine.policy(now) ?: return
+        // A browser with a copy in another profile (Dual apps, work profile, ...): that copy skips the DNS
+        // filter, so the browser is blocked in every copy until the copy is removed. (A browser on the Safe apps
+        // list never reaches this point; Safe apps also skip the DNS filter by design.)
+        val browserLike = pkg in c.installedApps.browserPackages(now) || pkg in com.shieldhero.app.domain.CloneRules.knownBrowsers || BuiltInLists.isSupportedBrowser(pkg)
+        c.clones.clonedBrowser(pkg, browserLike, now)?.let { clone ->
+            val label = c.installedApps.label(pkg).takeIf { it != pkg } ?: clone.label
+            block(BlockHit(BlockKind.APP, label, com.shieldhero.app.domain.CloneRules.blockMessage(label)), GLOBAL_ACTION_HOME)
+            return
+        }
         val rule = policy.appRule(pkg)
         if (rule != null) {
             val label = c.installedApps.label(pkg)

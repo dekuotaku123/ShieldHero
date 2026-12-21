@@ -9,6 +9,7 @@ import com.shieldhero.app.data.security.PinStore
 import com.shieldhero.app.domain.PublicSuffixList
 import com.shieldhero.app.engine.BlockingEngine
 import com.shieldhero.app.engine.ProtectionGuard
+import com.shieldhero.app.services.CloneDetector
 import com.shieldhero.app.services.InstalledAppsRepository
 import com.shieldhero.app.services.UsageTracker
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +40,7 @@ class AppContainer(
     val guard = ProtectionGuard(settings, engine, { pinStore }, db.partnerDao())
     val backup = BackupManager(db, settings)
     val installedApps = InstalledAppsRepository(appContext)
+    val clones = CloneDetector(appContext, installedApps)
     val usage = UsageTracker(appContext)
 
     /** True while the app-lock screen should be shown (only relevant when app lock is enabled). */
