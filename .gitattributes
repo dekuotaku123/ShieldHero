@@ -5,3 +5,17 @@ gradlew text eol=lf
 *.png binary
 linux/** text eol=lf
 linux/data/** text eol=lf
+# Never convert line endings in binary files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.apk binary
+*.crx binary
+*.zip binary
+*.onnx binary
+*.jar binary
+*.keystore binary
+*.jks binary
