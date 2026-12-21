@@ -1,13 +1,19 @@
 *.iml
-.gradle/
-/local.properties
-/.idea/
 .DS_Store
-/build/
-/app/build/
-/captures/
+.idea/
+
+# Android (android/)
+.gradle/
+.kotlin/
+android/local.properties
+android/build/
+android/app/build/
+android/captures/
 .externalNativeBuild/
 .cxx/
-.kotlin/
+# Signing keys and passwords: never commit
+android/signing/
 
-/signing/
+# PC (pc/)
+pc/dist/
+*.tmp
