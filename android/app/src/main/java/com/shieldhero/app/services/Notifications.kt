@@ -19,12 +19,14 @@ object Notifications {
     const val CH_ALERTS = "alerts"
     const val CH_SUMMARY = "summary"
     const val CH_PROTECTION = "protection_off"
+    const val CH_UPDATES = "app_updates"
 
     const val ID_FOCUS = 1001
     const val ID_FOCUS_DONE = 1002
     const val ID_SCHEDULE = 1003
     const val ID_SUMMARY = 1004
     const val ID_MILESTONE = 1005
+    const val ID_UPDATE = 1006
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -42,6 +44,9 @@ object Notifications {
                 },
                 NotificationChannel(CH_PROTECTION, "Protection turned off", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Urgent alert when a permission ShieldHero needs has been switched off"
+                },
+                NotificationChannel(CH_UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "A new version of ShieldHero is available"
                 },
             ),
         )

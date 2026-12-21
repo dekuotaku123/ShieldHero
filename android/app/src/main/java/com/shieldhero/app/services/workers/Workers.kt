@@ -89,10 +89,31 @@ class PermissionCheckWorker(context: Context, params: WorkerParameters) : Corout
     }
 }
 
+/** Every 6 hours (when online): looks for a newer ShieldHero on GitHub and notifies once per version. */
+class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        val update = try {
+            com.shieldhero.app.services.update.AppUpdater.check(ctx)
+        } catch (_: Exception) {
+            return Result.retry()
+        } ?: return Result.success()
+        if (com.shieldhero.app.services.update.AppUpdater.shouldNotify(ctx, update.version)) {
+            Notifications.post(
+                ctx, Notifications.ID_UPDATE, Notifications.CH_UPDATES,
+                "ShieldHero ${update.version} is available", "Tap to update.",
+                ctx.container.settings.current().disguiseNotifications,
+            )
+        }
+        return Result.success()
+    }
+}
+
 object WorkScheduler {
     private const val PERMISSION_WORK = "shield-permissions"
     private const val SCHEDULE_WORK = "shield-schedule"
     private const val SUMMARY_WORK = "shield-summary"
+    private const val UPDATE_WORK = "shield-update-check"
 
     fun ensureScheduled(context: Context) {
         val wm = WorkManager.getInstance(context)
@@ -103,6 +124,13 @@ object WorkScheduler {
         wm.enqueueUniquePeriodicWork(
             SCHEDULE_WORK, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<ScheduleWorker>(15, TimeUnit.MINUTES).build(),
+        )
+        wm.enqueueUniquePeriodicWork(
+            UPDATE_WORK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<UpdateCheckWorker>(6, TimeUnit.HOURS)
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+                .setInitialDelay(10, TimeUnit.MINUTES)
+                .build(),
         )
         val now = LocalDateTime.now()
         var next = now.withHour(21).withMinute(0).withSecond(0)

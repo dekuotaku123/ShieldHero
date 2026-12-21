@@ -716,6 +716,12 @@ class ShieldAccessibilityService : AccessibilityService() {
         if (applicationContext.container.engine.settings()?.vpnEnabled == true && BuiltInLists.privateDnsCues.any { text.contains(it) }) return true
         // Adding or switching to another user (common on tablets) would leave every rule behind.
         if (BuiltInLists.userSwitchKeywords.any { text.contains(it) }) return true
+        // ShieldHero's own update, right after tapping Update: the installer and the "install
+        // unknown apps" switch may be used. Anything that would remove or stop ShieldHero still counts.
+        if (now < installGraceUntil && BuiltInLists.selfUpdateCues.any { text.contains(it) } &&
+            BuiltInLists.tamperDialogCues.none { text.contains(it) } && !text.contains("uninstall") &&
+            !text.contains("force stop") && !text.contains("clear data") && !text.contains("clear storage")
+        ) return false
         val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
         val mentionsUs = text.contains(appName)
         val killDialog = BuiltInLists.tamperDialogCues.any { text.contains(it) } || text.contains("stop $appName") || text.contains("turn off $appName")
@@ -865,5 +871,11 @@ class ShieldAccessibilityService : AccessibilityService() {
 
         /** Set when ShieldHero itself opens a system screen (e.g. Xiaomi Autostart) so the tamper guard lets it through briefly. */
         @Volatile var settingsGraceUntil = 0L
+
+        /**
+         * Set when ShieldHero's own updater opens the package installer or the "install unknown apps"
+         * switch. Only install/update screens pass; uninstall, force-stop and clear-data stay blocked.
+         */
+        @Volatile var installGraceUntil = 0L
     }
 }

@@ -406,6 +406,13 @@ object BuiltInLists {
         "com.miui.packageinstaller", "com.miui.powerkeeper", "com.miui.permcenter",
     )
 
+    /** Package installer and "install unknown apps" wording (AOSP, Google and MIUI) for ShieldHero's own update. */
+    val selfUpdateCues = listOf(
+        "install unknown apps", "allow from this source", "unknown sources", "unknown apps",
+        "do you want to update", "update this app", "want to install", "install this app",
+        "installing", "app installed", "updating", "install anyway", "update anyway",
+    )
+
     val tamperKeywords = listOf(
         "force stop", "uninstall", "clear storage", "clear data", "deactivate", "device admin",
         "turn off", "use service", "stop service", "disable",

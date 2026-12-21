@@ -454,6 +454,18 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
             }
         }
         item {
+            val updateState by com.shieldhero.app.services.update.AppUpdater.state.collectAsStateWithLifecycle()
+            BentoCard(Modifier.fillMaxWidth()) {
+                NavRow(
+                    "Check for updates",
+                    if (updateState is com.shieldhero.app.services.update.AppUpdater.State.Checking) "Checking GitHub..."
+                    else "You have version ${BuildConfig.VERSION_NAME}. ShieldHero also checks by itself every few hours.",
+                    Icons.Rounded.Refresh,
+                    Modifier.testTag("check_updates"),
+                ) { scope.launch { com.shieldhero.app.services.update.AppUpdater.checkForUi(context.applicationContext, manual = true) } }
+            }
+        }
+        item {
             Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("ShieldHero ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge)
                 Text("Every feature included. No ads, no accounts, no tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
