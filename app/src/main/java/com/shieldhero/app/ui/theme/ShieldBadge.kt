@@ -56,8 +56,11 @@ fun MorphBadge(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
         label = "badgeMorph",
     )
-    val spin = rememberInfiniteTransition(label = "badgeSpin")
-    val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(24_000, easing = LinearEasing)), label = "angle")
+    // The slow spin only runs while the screen is visible; in the background it costs nothing.
+    val angle = if (active && com.shieldhero.app.ui.common.rememberScreenVisible()) {
+        val spin = rememberInfiniteTransition(label = "badgeSpin")
+        spin.animateFloat(0f, 360f, infiniteRepeatable(tween(24_000, easing = LinearEasing)), label = "angle").value
+    } else 0f
     val androidPath = remember { android.graphics.Path() }
 
     Box(modifier.size(size), contentAlignment = Alignment.Center) {

@@ -137,8 +137,10 @@ private fun BlockScreen(
     // Emergency pause is only offered when Strict Mode would allow turning protection off right now.
     val canPause by produceState(false) { value = allowPause && c.guard.decision() == UnlockDecision.Allowed }
 
-    val breath = rememberInfiniteTransition(label = "breath")
-    val scale by breath.animateFloat(0.85f, 1.15f, infiniteRepeatable(tween(4000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "scale")
+    val scale = if (com.shieldhero.app.ui.common.rememberScreenVisible()) {
+        val breath = rememberInfiniteTransition(label = "breath")
+        breath.animateFloat(0.85f, 1.15f, infiniteRepeatable(tween(4000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "scale").value
+    } else 1f
 
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(24.dp).testTag("block_overlay"),

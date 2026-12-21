@@ -128,9 +128,8 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         onPauseOrDispose { }
     }
     var showSafePicker by remember { mutableStateOf(false) }
-    val nowTick by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
-        while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) }
-    }
+    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    com.shieldhero.app.ui.common.VisibleTicker(30_000) { nowTick = System.currentTimeMillis() }
 
     var adminActive by remember { mutableStateOf(Permissions.isAdminActive(context)) }
     LifecycleResumeEffect(Unit) {

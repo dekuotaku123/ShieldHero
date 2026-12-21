@@ -91,12 +91,7 @@ fun UnlockDialogHost(gate: UnlockGateController, guard: ProtectionGuard, setting
     val challenge by produceState("", pending) { value = guard.challengeText() }
     val biometricEnabled by produceState(false, pending) { value = settings.current().biometric && canUseBiometric(context) }
 
-    LaunchedEffect(pending) {
-        while (true) {
-            decision = guard.decision()
-            delay(1_000)
-        }
-    }
+    VisibleTicker(1_000, pending) { decision = guard.decision() }
 
     fun succeed() = scope.launch { guard.grant(); gate.complete() }
 

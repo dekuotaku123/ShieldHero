@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
@@ -37,6 +38,12 @@ import java.util.concurrent.Executors
 class ShieldAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    // Settings screens are read here, never on the main thread: Settings can take hundreds of ms
+    // to answer while it opens a page, and the main thread must stay free to draw the cover.
+    private val guardWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var settingsCheckQueued = false
+    @Volatile private var frontPkg: String? = null
+    private var preCoverUntil = 0L
     private var pendingCheck: Runnable? = null
     private var lastBlockKey = ""
     private var lastBlockAt = 0L
@@ -75,9 +82,11 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         runCatching { tamperCover.hide() }
+        handler.removeCallbacksAndMessages(null)
         PermissionWatchdog.checkAsync(applicationContext, delayMs = 1_500)
         _running.value = false
         worker.shutdownNow()
+        guardWorker.shutdownNow()
         super.onDestroy()
     }
 
@@ -88,16 +97,26 @@ class ShieldAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
         if (isSafeApp(pkg)) return
+        // Settings screens are checked at once (a protected toggle must be covered before it can be tapped).
+        val settingsApp = pkg in BuiltInLists.settingsPackages
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                // Remember which Settings screen is open, from the event alone (no extra queries).
+                if (settingsApp) settingsScreenInfo = ((event.className ?: "").toString() + " " + event.text.joinToString(" ")).lowercase()
+                if (pkg != SYSTEM_UI) frontPkg = pkg
                 onForegroundApp(pkg)
-                scheduleContentCheck(pkg, 120)
+                scheduleContentCheck(pkg, if (settingsApp) 0 else 120)
+                if (settingsApp) startSettingsWatch()
             }
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> if (settingsApp) runCatching { onSettingsClick(event) }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_SELECTED,
-            -> scheduleContentCheck(pkg, CONTENT_DEBOUNCE_MS)
+            -> {
+                scheduleContentCheck(pkg, if (settingsApp) SETTINGS_DEBOUNCE_MS else CONTENT_DEBOUNCE_MS)
+                if (settingsApp) startSettingsWatch()
+            }
         }
     }
 
@@ -151,11 +170,50 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     // ---- Content checks (debounced) ----------------------------------------------------------
 
+    /**
+     * Schedules a check of whatever window is in front when it runs. Throttled, not debounced:
+     * a stream of events (status bar, keyboard, animations) can never push a pending check back,
+     * it only ever moves it earlier.
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun scheduleContentCheck(pkg: String, delayMs: Long) {
+        val at = SystemClock.uptimeMillis() + delayMs
+        if (pendingCheck != null && pendingAt <= at) return
         pendingCheck?.let { handler.removeCallbacks(it) }
-        val r = Runnable { runCatching { contentCheck(pkg) } }
+        val r = Runnable {
+            pendingCheck = null
+            runCatching { checkActiveWindow() }
+        }
         pendingCheck = r
-        handler.postDelayed(r, delayMs)
+        pendingAt = at
+        handler.postAtTime(r, at)
+    }
+
+    private var pendingAt = 0L
+
+    private fun checkActiveWindow() {
+        if (frontPkg in BuiltInLists.settingsPackages) { requestSettingsCheck(); return }
+        val p = rootInActiveWindow?.packageName?.toString() ?: return
+        if (p == packageName || isSafeApp(p)) return
+        contentCheck(p)
+    }
+
+    // While a Settings app is in front, look again every SETTINGS_WATCH_MS even without events,
+    // so a protected screen can never be missed. Stops by itself as soon as Settings is left.
+    private var watchingSettings = false
+    private val settingsWatch = object : Runnable {
+        override fun run() {
+            if (frontPkg !in BuiltInLists.settingsPackages) { watchingSettings = false; return }
+            requestSettingsCheck()
+            handler.postDelayed(this, SETTINGS_WATCH_MS)
+        }
+    }
+
+    private fun startSettingsWatch() {
+        if (watchingSettings) return
+        if (applicationContext.container.engine.settings()?.tamperGuard != true) return
+        watchingSettings = true
+        handler.postDelayed(settingsWatch, SETTINGS_WATCH_MS)
     }
 
     private fun contentCheck(pkg: String) {
@@ -166,11 +224,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != pkg) return
 
-        if (pkg in BuiltInLists.settingsPackages && settings.tamperGuard && now >= settings.unlockedUntil && now >= settingsGraceUntil &&
-            // Guard while Strict Mode is on, or while protection and uninstall protection are both on.
-            (engine.isStrictActive(now) || (settings.protectionActive(now) && Permissions.isAdminActive(this)))
-        ) {
-            checkTamper(root, settings.guardDateTime)
+        if (pkg in BuiltInLists.settingsPackages) {
+            if (guardActive(now)) requestSettingsCheck()
             return
         }
 
@@ -426,17 +481,128 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun checkTamper(root: AccessibilityNodeInfo, guardDateTime: Boolean) {
-        if (isTamperScreen(root, guardDateTime)) onTamper()
+    /** Guard while Strict Mode is on, or while protection and uninstall protection are both on (and not unlocked). */
+    private fun guardActive(now: Long): Boolean {
+        val engine = applicationContext.container.engine
+        val s = engine.settings() ?: return false
+        return s.tamperGuard && now >= s.unlockedUntil && now >= settingsGraceUntil &&
+            (engine.isStrictActive(now) || (s.protectionActive(now) && Permissions.isAdminActive(this)))
     }
 
-    /** A Settings screen that could switch ShieldHero off: its App info, accessibility toggle, admin page... */
-    private fun isTamperScreen(root: AccessibilityNodeInfo, guardDateTime: Boolean): Boolean {
-        val text = collectText(root).lowercase()
+    /**
+     * Tapping ShieldHero's row in a Settings list: cover at once, before the next page has even
+     * drawn. If that page turns out to be harmless the cover simply times out.
+     * Skipped while something still needs granting (except in the accessibility list), so
+     * permission pages stay usable.
+     */
+    private fun onSettingsClick(event: AccessibilityEvent) {
+        val now = System.currentTimeMillis()
         val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
-        val ownToggle = listOf("use $appName", "$appName shortcut") // accessibility page on Android 12+ / MIUI 13+
-        return (text.contains(appName) && (BuiltInLists.tamperKeywords.any { text.contains(it) } || ownToggle.any { text.contains(it) })) ||
-            (guardDateTime && BuiltInLists.dateTimeKeywords.any { text.contains(it) })
+        val clicked = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
+        if (!clicked.contains(appName) || !guardActive(now)) return
+        // The accessibility switch itself (only reachable while this service runs): act at once.
+        if (clicked.contains("use $appName") || clicked.contains("use service")) { onTamper(); return }
+        // No window queries here: Settings is busy opening the next page and would stall them.
+        val inAccessibilityList = settingsScreenInfo.contains("accessibility")
+        if (!inAccessibilityList && somethingNotGranted(now)) return
+        tamperCover.show("This setting is locked by ShieldHero.", PRE_COVER_MS)
+        preCoverUntil = SystemClock.uptimeMillis() + PRE_COVER_MS
+        requestSettingsCheck()
+        startSettingsWatch()
+    }
+
+    private enum class Verdict { TAMPER, SAFE, LEFT_SETTINGS }
+
+    /** Reads the front Settings screen on [guardWorker]; at most one read is queued at a time. */
+    private fun requestSettingsCheck() {
+        if (settingsCheckQueued) return
+        settingsCheckQueued = true
+        runCatching {
+            guardWorker.execute {
+                settingsCheckQueued = false
+                val v = runCatching { evaluateSettingsScreen() }.getOrNull() ?: return@execute
+                handler.post { applyVerdict(v) }
+            }
+        }.onFailure { settingsCheckQueued = false }
+    }
+
+    private fun evaluateSettingsScreen(): Verdict? {
+        val now = System.currentTimeMillis()
+        if (!guardActive(now)) return Verdict.SAFE
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        if (pkg !in BuiltInLists.settingsPackages) return Verdict.LEFT_SETTINGS
+        val dt = applicationContext.container.engine.settings()?.guardDateTime == true
+        return if (isTamperScreen(root, dt)) Verdict.TAMPER else Verdict.SAFE
+    }
+
+    private fun applyVerdict(v: Verdict) {
+        when (v) {
+            Verdict.TAMPER -> onTamper()
+            // A cover put up at the tap stays until the next page has had time to open.
+            Verdict.SAFE -> if (SystemClock.uptimeMillis() >= preCoverUntil) tamperCover.hide()
+            Verdict.LEFT_SETTINGS -> tamperCover.hide()
+        }
+    }
+
+    /**
+     * A Settings screen that would switch ShieldHero off. Granting a permission must never be
+     * blocked, so while anything is still not granted only the screens that kill protection are
+     * covered (force stop / uninstall / clear data / deactivate admin dialogs, and the accessibility
+     * toggle, which can only be switched off while this service runs).
+     */
+    private fun isTamperScreen(root: AccessibilityNodeInfo, guardDateTime: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        val text = collectText(root).lowercase()
+        if (guardDateTime && BuiltInLists.dateTimeKeywords.any { text.contains(it) }) return true
+        val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
+        val mentionsUs = text.contains(appName)
+        val killDialog = BuiltInLists.tamperDialogCues.any { text.contains(it) } || text.contains("stop $appName") || text.contains("turn off $appName")
+        if (!mentionsUs) {
+            // Confirmation dialogs often don't repeat the app name: they count only if our page was the one just open.
+            if (killDialog && now - ownPageSeenAt < OWN_PAGE_MEMORY_MS) return true
+            if (!killDialog) ownPageSeenAt = 0L // moved on to another page
+            return false
+        }
+        ownPageSeenAt = now
+        if (killDialog) return true
+        // ShieldHero's accessibility page: the service is running, so this page can only switch it off.
+        // Matched by the service description, which every Android/MIUI version shows there.
+        if (text.contains(a11yDescriptionCue) || text.contains("use $appName") || text.contains("$appName shortcut") || text.contains("use service")) return true
+        // Something still needs granting: leave Settings usable so it can be turned on.
+        if (somethingNotGranted(now)) return false
+        // Everything is granted, so a ShieldHero page with a switch that is on can only turn something off.
+        return BuiltInLists.tamperKeywords.any { text.contains(it) } || hasCheckedSwitch(root)
+    }
+
+    private fun hasCheckedSwitch(root: AccessibilityNodeInfo): Boolean {
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < 300) {
+            val n = stack.removeLast()
+            visited++
+            if (n.isCheckable && n.isChecked && n.isVisibleToUser) return true
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+        }
+        return false
+    }
+
+    private val a11yDescriptionCue by lazy { getString(com.shieldhero.app.R.string.accessibility_description).lowercase().take(45) }
+    @Volatile private var ownPageSeenAt = 0L
+    @Volatile private var settingsScreenInfo = ""
+    @Volatile private var grantCheckAt = 0L
+    @Volatile private var grantMissing = false
+
+    /** Any applicable permission not granted right now (VPN only counts while the DNS filter is wanted). Cached briefly. */
+    private fun somethingNotGranted(now: Long): Boolean {
+        if (now - grantCheckAt < 1_500) return grantMissing
+        val vpnWanted = applicationContext.container.engine.settings()?.vpnEnabled == true
+        grantMissing = Permissions.applicableItems().any { item ->
+            (item != SetupItem.VPN || vpnWanted) && !runCatching { Permissions.isGranted(this, item) }.getOrDefault(true)
+        }
+        grantCheckAt = now
+        return grantMissing
     }
 
     /**
@@ -446,6 +612,8 @@ class ShieldAccessibilityService : AccessibilityService() {
      */
     private fun onTamper() {
         val now = System.currentTimeMillis()
+        // The watch loop, events and the re-check can all fire together: act once per moment.
+        if (now - tamperRoundAt < TAMPER_MIN_GAP_MS) { tamperCover.show("This setting is locked by ShieldHero."); return }
         val hit = BlockHit(BlockKind.SETTINGS_TAMPER, "Settings", "ShieldHero protects this screen")
         if (!debounced("${hit.kind}:${hit.target}", now)) applicationContext.container.engine.record(hit, now)
         val covered = tamperCover.show("This setting would switch off your protection, so it is locked.\nTo change it, unlock in the ShieldHero app first.")
@@ -458,15 +626,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         tamperRoundAt = now
         performGlobalAction(if (tamperRound >= MAX_TAMPER_BACKS) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
         // Re-check once the previous screen has settled; the cover stays up meanwhile.
-        handler.postDelayed({ runCatching { recheckTamper() } }, TAMPER_RECHECK_MS)
-    }
-
-    private fun recheckTamper() {
-        val settings = applicationContext.container.engine.settings() ?: return
-        val root = rootInActiveWindow ?: return
-        val pkg = root.packageName?.toString() ?: return
-        if (pkg !in BuiltInLists.settingsPackages) { tamperCover.hide(); return }
-        if (isTamperScreen(root, settings.guardDateTime)) onTamper() else tamperCover.hide()
+        handler.postDelayed({ requestSettingsCheck() }, TAMPER_RECHECK_MS)
     }
 
     private fun collectText(root: AccessibilityNodeInfo, maxNodes: Int = 600, maxChars: Int = 20_000): String {
@@ -514,6 +674,12 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val STALE_URL_MS = 10 * 60_000L
         private const val NO_URL_GRACE_MS = 3_000L
         private const val TAMPER_RECHECK_MS = 700L
+        private const val OWN_PAGE_MEMORY_MS = 60_000L
+        private const val SETTINGS_DEBOUNCE_MS = 40L
+        private const val SETTINGS_WATCH_MS = 800L
+        private const val TAMPER_MIN_GAP_MS = 450L
+        private const val PRE_COVER_MS = 1_200L
+        private const val SYSTEM_UI = "com.android.systemui"
         private const val TAMPER_ROUND_WINDOW_MS = 4_000L
         private const val MAX_TAMPER_BACKS = 2
         private val REDDIT_NSFW_CUES = listOf("NSFW", "18+", "Mature content", "over 18")

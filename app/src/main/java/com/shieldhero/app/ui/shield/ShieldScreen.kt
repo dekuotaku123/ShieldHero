@@ -133,12 +133,7 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
     val pastels = LocalPastels.current
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
+    com.shieldhero.app.ui.common.VisibleTicker(1_000) { now = System.currentTimeMillis() }
     var missing by remember { mutableStateOf(emptyList<SetupItem>()) }
     LifecycleResumeEffect(Unit) {
         missing = Permissions.applicableItems().filter {

@@ -268,6 +268,13 @@ object BuiltInLists {
         "turn off", "use service", "stop service", "disable",
     )
 
+    /** Confirmation dialogs that end protection outright (AOSP and MIUI wording). */
+    val tamperDialogCues = listOf(
+        "force stop?", "may misbehave", "stop app?", "uninstall this app", "want to uninstall", "uninstall app?",
+        "clear app data", "delete app data", "clear all data", "data will be permanently deleted", "app's data will be deleted",
+        "deactivate this device admin", "deactivate & uninstall", "deactivate and uninstall",
+    )
+
     val dateTimeKeywords = listOf("automatic date", "set date", "set time", "date & time", "date and time")
 }
 

@@ -128,7 +128,7 @@ fun InsightsScreen() {
     val pastels = LocalPastels.current
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
+    com.shieldhero.app.ui.common.VisibleTicker(1_000) { now = System.currentTimeMillis() }
     var range by rememberSaveable { mutableIntStateOf(7) }
     var sheet by remember { mutableStateOf<Boolean?>(null) } // true = relapse, false = journal entry
     val screenTime by produceState(emptyList<Pair<String, Long>>()) { value = vm.screenTimeToday() }

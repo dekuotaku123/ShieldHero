@@ -93,7 +93,7 @@ fun FocusScreen(onEditProfile: (Long) -> Unit) {
     val scope = rememberCoroutineScope()
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+    com.shieldhero.app.ui.common.VisibleTicker(500) { now = System.currentTimeMillis() }
     var minutes by remember { mutableFloatStateOf(25f) }
     var sessionProfile by remember { mutableStateOf<Long?>(null) }
     var newProfile by remember { mutableStateOf(false) }
