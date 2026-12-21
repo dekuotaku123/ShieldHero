@@ -12,6 +12,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import com.shieldhero.app.ui.common.RoundIconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -153,20 +158,35 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Greeting + status avatar
+        // Header: status avatar, centred greeting + date, round settings button.
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(greeting(), style = MaterialTheme.typography.headlineLarge)
+                MorphBadge(active = active, color = statusColor(s, now), size = 46.dp, iconTint = MaterialTheme.colorScheme.onPrimary)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(greeting(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        if (activeProfiles.isEmpty()) "Your shield is watching your back" else "Active: " + activeProfiles.joinToString(),
+                        "Today " + LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMM")),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                MorphBadge(active = active, color = statusColor(s, now), size = 52.dp, iconTint = MaterialTheme.colorScheme.onPrimary)
+                RoundIconButton(Icons.Rounded.Settings, "Settings", onClick = onOpenSettings)
             }
         }
-        // Week strip
+        // Hero: lavender "daily challenge" card with the 3D flower.
+        item {
+            HeroCard(
+                s, active, now, strict, activeProfiles, Modifier.fillMaxWidth(),
+                onToggle = { enable ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (enable) vm.setProtection(true) else gate.protect("Turn off protection") { vm.setProtection(false) }
+                },
+                onPause = { m -> gate.protect("Pause protection for $m min") { vm.pause(m) } },
+                onResume = { vm.resume() },
+                allowPause = s.allowEmergencyPause || !strict,
+                onOpenSettings = onOpenSettings,
+            )
+        }
+        // Week capsules
         item { WeekStrip(vm.weekDates(), thisWeek) }
 
         item {
@@ -176,7 +196,7 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
                     modifier = Modifier.fillMaxWidth().testTag("permission_strip"),
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Warning, null, tint = pastels.pink.tag)
+                        Icon(Icons.Rounded.Warning, null, tint = pastels.pink.content)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text("${missing.size} ${if (missing.size == 1) "permission needs" else "permissions need"} setup", style = MaterialTheme.typography.titleSmall, color = pastels.pink.content)
@@ -188,26 +208,15 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
             }
         }
 
-        item { SectionHeader("My shield") { SeeAll("Settings", onClick = onOpenSettings) } }
+        // "Your plan" grid: tall orange card, periwinkle card and a small pink card.
+        item { SectionHeader("Your shield") { SeeAll("Focus", onClick = onOpenFocus) } }
         item {
-            Row(Modifier.fillMaxWidth().height(236.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HeroCard(
-                    s, active, now, Modifier.weight(1f).fillMaxHeight(),
-                    onToggle = { enable ->
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (enable) vm.setProtection(true) else gate.protect("Turn off protection") { vm.setProtection(false) }
-                    },
-                    onPause = { m -> gate.protect("Pause protection for $m min") { vm.pause(m) } },
-                    onResume = { vm.resume() },
-                    allowPause = s.allowEmergencyPause || !strict,
-                )
-                StrictSideCard(strict, Modifier.width(64.dp).fillMaxHeight(), onOpenSettings)
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StreakCard(streakStart, now, Modifier.weight(1f))
-                TodayCard(last7, focusToday, Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().height(268.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StreakCard(streakStart, now, Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TodayCard(last7, Modifier.fillMaxWidth().weight(1.35f))
+                    FocusMiniCard(focusToday, Modifier.fillMaxWidth().weight(1f), onOpenFocus)
+                }
             }
         }
 
@@ -269,35 +278,31 @@ private fun statusColor(s: AppSettings, now: Long) = when {
 @Composable
 private fun WeekStrip(dates: List<LocalDate>, counts: List<Int>) {
     val today = LocalDate.now()
-    val pastels = LocalPastels.current
-    Row(Modifier.fillMaxWidth().testTag("week_strip"), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().testTag("week_strip"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         dates.forEachIndexed { i, d ->
             val isToday = d == today
             val future = d.isAfter(today)
-            val bg by animateColorAsState(if (isToday) MaterialTheme.colorScheme.primary else pastels.card, label = "day")
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val blocked = counts.getOrElse(i) { 0 }
+            val bg by animateColorAsState(if (isToday) MaterialTheme.colorScheme.inverseSurface else Color.Transparent, label = "day")
+            val fg = if (isToday) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface
+            Column(
+                Modifier.weight(1f).height(84.dp).clip(CircleShape).background(bg)
+                    .border(1.dp, if (isToday) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), CircleShape)
+                    .padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
-                    d.dayOfWeek.name.take(1) + d.dayOfWeek.name.substring(1, 3).lowercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    d.dayOfWeek.name.take(1), style = MaterialTheme.typography.labelMedium,
+                    color = if (isToday) fg else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier.size(42.dp).clip(CircleShape).background(if (future) bg.copy(alpha = 0.5f) else bg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "${d.dayOfMonth}", style = MaterialTheme.typography.titleSmall,
-                        color = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    )
+                Text("${d.dayOfMonth}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = fg.copy(alpha = if (future) 0.45f else 1f))
+                // Star = clean day (nothing blocked); dot = something was blocked.
+                when {
+                    future -> Spacer(Modifier.size(14.dp))
+                    blocked == 0 -> Icon(Icons.Rounded.Star, "Clean day", tint = if (isToday) LocalPastels.current.yellow.container else LocalPastels.current.yellow.tag, modifier = Modifier.size(14.dp))
+                    else -> Box(Modifier.padding(4.dp).size(6.dp).clip(CircleShape).background(LocalStatusColors.current.danger))
                 }
-                Spacer(Modifier.height(4.dp))
-                // Dot = something was blocked that day.
-                Box(
-                    Modifier.size(5.dp).clip(CircleShape)
-                        .background(if (counts.getOrElse(i) { 0 } > 0) LocalStatusColors.current.danger else androidx.compose.ui.graphics.Color.Transparent),
-                )
             }
         }
     }
@@ -308,107 +313,133 @@ private fun HeroCard(
     s: AppSettings,
     active: Boolean,
     now: Long,
+    strict: Boolean,
+    activeProfiles: List<String>,
     modifier: Modifier,
     onToggle: (Boolean) -> Unit,
     onPause: (Int) -> Unit,
     onResume: () -> Unit,
     allowPause: Boolean,
+    onOpenSettings: () -> Unit,
 ) {
     val pastels = LocalPastels.current
-    val pastel = if (active) pastels.yellow else pastels.sand
+    val pastel = if (active) pastels.lavender else pastels.sand
     val container by animateColorAsState(pastel.container, label = "hero")
+    val ink = pastel.content
     Surface(shape = MaterialTheme.shapes.extraLarge, color = container, modifier = modifier.testTag("hero_card")) {
-        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            AnimatedContent(
-                when {
-                    active -> "Protection is on"
-                    s.isPaused(now) -> "Taking a breather"
-                    else -> "Protection is off"
-                },
-                label = "heroTitle",
-            ) { Text(it, style = MaterialTheme.typography.titleLarge, color = pastel.content, modifier = Modifier.testTag("hero_status")) }
-            Text(
-                when {
-                    active -> "Blocking what you chose to keep away."
-                    s.isPaused(now) -> "Resumes in " + Format.clock(s.pausedUntil - now)
-                    else -> "Flip the switch to start blocking again."
-                },
-                style = MaterialTheme.typography.bodySmall, color = pastel.content.copy(alpha = 0.8f), textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.weight(1f))
+        Box {
+            // 3D flower, bleeding off the right edge like the reference.
             MorphBadge(
                 active = active,
-                color = if (active) androidx.compose.ui.graphics.Color(0xFFF08A24) else pastels.sand.tag,
-                size = 76.dp,
+                color = if (active) Color(0xFFF08A24) else pastels.sand.tag,
+                size = 132.dp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 10.dp),
             )
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (s.protectionEnabled && s.isPaused(now)) {
-                    Surface(onClick = onResume, shape = CircleShape, color = pastels.card) {
-                        Text("Resume", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                    }
-                } else if (s.protectionEnabled && allowPause) {
-                    Surface(onClick = { onPause(15) }, shape = CircleShape, color = pastels.card) {
-                        Text("Pause 15m", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Switch(
-                    checked = s.protectionEnabled, onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.onPrimary, checkedThumbColor = pastels.yellow.container),
-                    modifier = Modifier.testTag("protection_switch"),
+            Column(Modifier.padding(20.dp)) {
+                Text(
+                    if (activeProfiles.isEmpty()) "Daily shield" else activeProfiles.joinToString(),
+                    style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.7f), maxLines = 1,
                 )
+                Spacer(Modifier.height(4.dp))
+                AnimatedContent(
+                    when {
+                        active -> "Protection\nis on"
+                        s.isPaused(now) -> "Taking a\nbreather"
+                        else -> "Protection\nis off"
+                    },
+                    label = "heroTitle",
+                ) { Text(it, style = MaterialTheme.typography.headlineLarge, color = ink, modifier = Modifier.testTag("hero_status")) }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    when {
+                        active -> "Blocking what you chose\nto keep away."
+                        s.isPaused(now) -> "Resumes in " + Format.clock(s.pausedUntil - now)
+                        else -> "Flip the switch to start\nblocking again."
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.75f),
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // Strict pill (ink), opens Settings.
+                    Surface(onClick = onOpenSettings, shape = CircleShape, color = Ink, modifier = Modifier.testTag("strict_side_card")) {
+                        Text(
+                            if (strict) "Strict on" else "Strict off", style = MaterialTheme.typography.labelMedium, color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    if (s.protectionEnabled && s.isPaused(now)) {
+                        Surface(onClick = onResume, shape = CircleShape, color = Color.White.copy(alpha = 0.75f)) {
+                            Text("Resume", style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                        }
+                    } else if (s.protectionEnabled && allowPause) {
+                        Surface(onClick = { onPause(15) }, shape = CircleShape, color = Color.White.copy(alpha = 0.75f)) {
+                            Text("Pause 15m", style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Switch(
+                        checked = s.protectionEnabled, onCheckedChange = onToggle,
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = Ink, checkedThumbColor = pastels.yellow.container, checkedBorderColor = Ink,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.6f), uncheckedThumbColor = Ink.copy(alpha = 0.6f), uncheckedBorderColor = Ink.copy(alpha = 0.6f),
+                        ),
+                        modifier = Modifier.testTag("protection_switch"),
+                    )
+                }
             }
         }
     }
 }
 
-@Composable
-private fun StrictSideCard(strict: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val pastels = LocalPastels.current
-    val pastel = if (strict) pastels.pink else pastels.sand
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = pastel.container, modifier = modifier.testTag("strict_side_card")) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                if (strict) "Strict on" else "Strict off",
-                style = MaterialTheme.typography.titleMedium, color = pastel.content,
-                modifier = Modifier.rotate(-90f), maxLines = 1, softWrap = false,
-            )
-        }
-    }
-}
+private val Ink = Color(0xFF111114)
 
 @Composable
 private fun StreakCard(start: Long?, now: Long, modifier: Modifier) {
-    val status = LocalStatusColors.current
+    val p = LocalPastels.current.yellow
     val elapsed = start?.let { StreakCalculator.elapsed(it, now) } ?: 0L
     val b = StreakCalculator.breakdown(elapsed)
     val next = StreakCalculator.nextMilestone(elapsed)
-    BentoCard(modifier.testTag("streak_card")) {
-        Text("Clean streak", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            RingProgress(StreakCalculator.progressToNext(elapsed), status.success, Modifier.size(92.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${b.days}", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = JetBrainsMono))
-                Text(if (b.days == 1L) "day" else "days", style = MaterialTheme.typography.labelSmall)
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = p.container, modifier = modifier.testTag("streak_card")) {
+        Column(Modifier.padding(18.dp)) {
+            TagPill("Clean streak", p.tag)
+            Spacer(Modifier.weight(1f))
+            Text("${b.days}", style = MaterialTheme.typography.displayLarge, color = p.content)
+            Text(if (b.days == 1L) "day clean" else "days clean", style = MaterialTheme.typography.titleMedium, color = p.content)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.5f))) {
+                Box(Modifier.fillMaxWidth(StreakCalculator.progressToNext(elapsed).coerceIn(0f, 1f)).height(6.dp).clip(CircleShape).background(p.content))
             }
+            Spacer(Modifier.height(10.dp))
+            Text("%02d:%02d:%02d".format(b.hours, b.minutes, b.seconds), style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono), color = p.content)
+            Text(next?.let { "Next: $it-day milestone" } ?: "All milestones reached!", style = MaterialTheme.typography.bodySmall, color = p.content.copy(alpha = 0.75f))
         }
-        Text("%02d:%02d:%02d".format(b.hours, b.minutes, b.seconds), style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono), modifier = Modifier.align(Alignment.CenterHorizontally))
-        Text(next?.let { "Next: $it-day milestone" } ?: "All milestones reached!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
 @Composable
-private fun TodayCard(week: List<Int>, focusToday: Int, modifier: Modifier) {
-    BentoCard(modifier.testTag("today_card")) {
-        Text("Blocked today", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        AnimatedContent(week.lastOrNull() ?: 0, transitionSpec = { (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut()) }, label = "count") {
-            Text("$it", style = MaterialTheme.typography.displaySmall)
+private fun TodayCard(week: List<Int>, modifier: Modifier) {
+    val p = LocalPastels.current.blue
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = p.container, modifier = modifier.testTag("today_card")) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Blocked today", style = MaterialTheme.typography.titleSmall, color = p.content)
+            AnimatedContent(week.lastOrNull() ?: 0, transitionSpec = { (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut()) }, label = "count") {
+                Text("$it", style = MaterialTheme.typography.displaySmall, color = p.content)
+            }
+            Spacer(Modifier.weight(1f))
+            Sparkline(week, p.content, Modifier.fillMaxWidth().height(30.dp))
+            Text("Last 7 days", style = MaterialTheme.typography.labelSmall, color = p.content.copy(alpha = 0.7f))
         }
-        Sparkline(week, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth().height(40.dp).padding(vertical = 4.dp))
-        Text("Last 7 days", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        Text("Focus today", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(Format.minutesLabel(focusToday), style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMono), color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@Composable
+private fun FocusMiniCard(focusToday: Int, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPastels.current.pink
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = p.container, modifier = modifier.testTag("focus_mini_card")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.Center) {
+            Text("Focus today", style = MaterialTheme.typography.titleSmall, color = p.content)
+            Text(Format.minutesLabel(focusToday), style = MaterialTheme.typography.headlineSmall, color = p.content)
+        }
     }
 }

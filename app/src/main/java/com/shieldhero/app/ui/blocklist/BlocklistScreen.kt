@@ -1,6 +1,21 @@
 package com.shieldhero.app.ui.blocklist
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import com.shieldhero.app.ui.theme.LocalPastels
+import com.shieldhero.app.ui.theme.TaskCards
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
@@ -111,39 +126,93 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     }
     var showBuiltInWords by rememberSaveable { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().statusBarsPadding().testTag("screen_blocklist")) {
+    fun countFor(t: BlockTab) = when (t) {
+        BlockTab.APPS -> inProfile.count { it.type == RuleType.APP }
+        BlockTab.WEBSITES -> inProfile.count { it.type == RuleType.DOMAIN }
+        BlockTab.KEYWORDS -> inProfile.count { it.type == RuleType.KEYWORD }
+        BlockTab.FEEDS -> settings?.enabledFeeds?.size ?: 0
+    }
+
+    // Ink accent (black in light mode, white in dark) for switches and icons on this screen.
+    val baseScheme = MaterialTheme.colorScheme
+    MaterialTheme(colorScheme = baseScheme.copy(primary = baseScheme.inverseSurface, onPrimary = baseScheme.inverseOnSurface)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().testTag("screen_blocklist")) {
+        // Fixed header: "add" pill on the left (like "Create new task"), rule count bubble on the right.
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                onClick = { if (tab == BlockTab.APPS) onPickApps(profileId) else showAdd = true },
+                shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface,
+                modifier = Modifier.testTag("add_fab"),
+            ) {
+                Row(Modifier.padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(TaskCards.Yellow), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, null, tint = TaskCards.Ink, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (tab == BlockTab.APPS) "Choose apps" else "Add new rule",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inverseOnSurface,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(LocalPastels.current.card),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.onSurface) }
+        }
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { Text("Blocklist", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(4.dp)) }
             item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    BlockTab.entries.forEachIndexed { i, t ->
-                        SegmentedButton(
-                            selected = tab == t, onClick = { tab = t },
-                            shape = SegmentedButtonDefaults.itemShape(i, BlockTab.entries.size),
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+                    Text("Manage your\nblocklist", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+                    Text("${inProfile.size} rules", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
+                // Capsule tabs, like the date strip in the reference; the selected one is yellow.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(BlockTab.entries.toList(), key = { it.name }) { t ->
+                        val sel = tab == t
+                        Surface(
+                            onClick = { tab = t }, shape = CircleShape,
+                            color = if (sel) TaskCards.Yellow else Color.Transparent,
+                            border = if (sel) null else BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
                             modifier = Modifier.testTag("blocklist_tab_${t.name}"),
-                        ) { Text(t.label, maxLines = 1) }
+                        ) {
+                            Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    t.label, style = MaterialTheme.typography.labelLarge,
+                                    color = if (sel) TaskCards.Ink else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                )
+                                Text(
+                                    "${countFor(t)}", style = MaterialTheme.typography.labelSmall,
+                                    color = if (sel) TaskCards.Ink.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(selected = profileId == GLOBAL_PROFILE_ID, onClick = { vm.profileId.value = GLOBAL_PROFILE_ID }, label = { Text("Always on") })
-                    }
-                    items(profiles, key = { it.id }) { p ->
-                        FilterChip(selected = profileId == p.id, onClick = { vm.profileId.value = p.id }, label = { Text(p.name) })
-                    }
+                    item { ProfileCapsule("Always on", profileId == GLOBAL_PROFILE_ID) { vm.profileId.value = GLOBAL_PROFILE_ID } }
+                    items(profiles, key = { it.id }) { p -> ProfileCapsule(p.name, profileId == p.id) { vm.profileId.value = p.id } }
                 }
             }
             item {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     leadingIcon = { Icon(Icons.Rounded.Search, null) }, placeholder = { Text("Search ${tab.label.lowercase()}") },
-                    modifier = Modifier.fillMaxWidth().testTag("search_field"), shape = MaterialTheme.shapes.extraLarge,
+                    modifier = Modifier.fillMaxWidth().testTag("search_field"), shape = CircleShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = LocalPastels.current.card, unfocusedContainerColor = LocalPastels.current.card,
+                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    ),
                 )
             }
             when (tab) {
@@ -151,23 +220,22 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                     appsSection(inProfile.filter { it.type == RuleType.APP && matches(it) }, c.installedApps, ::toggleRule, ::deleteRule) { quotaRule = it }
                 }
                 BlockTab.WEBSITES -> {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = !showAllowlist, onClick = { showAllowlist = false }, label = { Text("Blocked") }, modifier = Modifier.testTag("filter_blocked"))
-                            FilterChip(selected = showAllowlist, onClick = { showAllowlist = true }, label = { Text("Allowlist") }, modifier = Modifier.testTag("filter_allow"))
-                        }
-                    }
+                    item { BlockAllowSwitch(showAllowlist, "filter_blocked", "filter_allow") { showAllowlist = it } }
                     val type = if (showAllowlist) RuleType.ALLOW_DOMAIN else RuleType.DOMAIN
                     ruleList(inProfile.filter { it.type == type && matches(it) }, Icons.Rounded.Language, if (showAllowlist) "Allowlist is empty" else "No blocked websites yet", ::toggleRule, ::deleteRule)
                     if (!showAllowlist) {
                         item { SectionHeader("Built-in categories") }
-                        items(BuiltInLists.categories, key = { it.id }) { cat ->
-                            val on = settings?.enabledCategories?.contains(cat.id) == true
-                            SwitchRow(
-                                title = cat.title, subtitle = "${cat.description} · ${cat.domains.size} sites", checked = on,
-                                onCheckedChange = { v -> if (v) vm.setCategory(cat.id, true) else gate.protect("Disable ${cat.title}") { vm.setCategory(cat.id, false) } },
-                                tag = "category_${cat.id}",
-                            )
+                        item {
+                            BentoCard(Modifier.fillMaxWidth()) {
+                                BuiltInLists.categories.forEach { cat ->
+                                    val on = settings?.enabledCategories?.contains(cat.id) == true
+                                    SwitchRow(
+                                        title = cat.title, subtitle = "${cat.description} · ${cat.domains.size} sites", checked = on,
+                                        onCheckedChange = { v -> if (v) vm.setCategory(cat.id, true) else gate.protect("Disable ${cat.title}") { vm.setCategory(cat.id, false) } },
+                                        tag = "category_${cat.id}",
+                                    )
+                                }
+                            }
                         }
                         item {
                             Text(
@@ -179,35 +247,34 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                     }
                 }
                 BlockTab.KEYWORDS -> {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = !showAllowlist, onClick = { showAllowlist = false }, label = { Text("Blocked") }, modifier = Modifier.testTag("kw_filter_blocked"))
-                            FilterChip(selected = showAllowlist, onClick = { showAllowlist = true }, label = { Text("Allowlist") }, modifier = Modifier.testTag("kw_filter_allow"))
-                        }
-                    }
+                    item { BlockAllowSwitch(showAllowlist, "kw_filter_blocked", "kw_filter_allow") { showAllowlist = it } }
                     if (showAllowlist) {
                         item {
                             Text(
                                 "Allowlisted words never block, even built-in ones. A phrase here also protects text that contains it.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         }
                         ruleList(inProfile.filter { it.type == RuleType.ALLOW_KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No allowlisted words", ::toggleRule, ::deleteRule)
                     } else {
                         ruleList(inProfile.filter { it.type == RuleType.KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No keywords yet", ::toggleRule, ::deleteRule)
                         val allowedSet = inProfile.filter { it.type == RuleType.ALLOW_KEYWORD && it.enabled }.map { it.value.lowercase() }.toSet()
+                        val allowedNoSpace = allowedSet.map { it.replace(" ", "") }.toSet()
                         val builtIn = vm.builtInWords(settings?.enabledCategories ?: emptySet()).filter { query.isBlank() || it.contains(query, true) }
                         item {
-                            com.shieldhero.app.ui.common.NavRow(
-                                title = "Built-in words (${builtIn.size})",
-                                subtitle = if (showBuiltInWords) "Tap Allow to stop a built-in word from blocking" else "From your enabled categories. Tap to show",
-                                modifier = Modifier.testTag("builtin_words_toggle"),
-                                onClick = { showBuiltInWords = !showBuiltInWords },
-                            )
+                            BentoCard(Modifier.fillMaxWidth()) {
+                                com.shieldhero.app.ui.common.NavRow(
+                                    title = "Built-in words (${builtIn.size})",
+                                    subtitle = if (showBuiltInWords) "Tap Allow to stop a built-in word from blocking" else "From your enabled categories. Tap to show",
+                                    modifier = Modifier.testTag("builtin_words_toggle"),
+                                    onClick = { showBuiltInWords = !showBuiltInWords },
+                                )
+                            }
                         }
                         if (showBuiltInWords) items(builtIn, key = { "bw_$it" }) { w ->
-                            val allowed = w in allowedSet || w.replace(" ", "") in allowedSet.map { it.replace(" ", "") }
-                            Row(Modifier.fillMaxWidth().padding(start = 8.dp).testTag("builtin_word_$w"), verticalAlignment = Alignment.CenterVertically) {
+                            val allowed = w in allowedSet || w.replace(" ", "") in allowedNoSpace
+                            Row(Modifier.fillMaxWidth().padding(start = 12.dp).testTag("builtin_word_$w"), verticalAlignment = Alignment.CenterVertically) {
                                 Text(w, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                                 if (allowed) Text("Allowed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
                                 else TextButton(
@@ -220,25 +287,24 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                 }
                 BlockTab.FEEDS -> {
                     item { SectionHeader("Short-video feeds") }
-                    items(BuiltInFeeds.all, key = { it.id }) { feed ->
-                        val on = settings?.enabledFeeds?.contains(feed.id) == true
-                        SwitchRow(
-                            title = feed.title, subtitle = feed.packageName, checked = on, icon = Icons.Rounded.VideoLibrary,
-                            onCheckedChange = { v -> if (v) vm.setFeed(feed.id, true) else gate.protect("Allow ${feed.title}") { vm.setFeed(feed.id, false) } },
-                            tag = "feed_${feed.id}",
-                        )
+                    item {
+                        BentoCard(Modifier.fillMaxWidth()) {
+                            BuiltInFeeds.all.forEach { feed ->
+                                val on = settings?.enabledFeeds?.contains(feed.id) == true
+                                SwitchRow(
+                                    title = feed.title, subtitle = feed.packageName, checked = on, icon = Icons.Rounded.VideoLibrary,
+                                    onCheckedChange = { v -> if (v) vm.setFeed(feed.id, true) else gate.protect("Allow ${feed.title}") { vm.setFeed(feed.id, false) } },
+                                    tag = "feed_${feed.id}",
+                                )
+                            }
+                        }
                     }
                     item { SectionHeader("Custom view-id rules") }
                     ruleList(inProfile.filter { it.type == RuleType.FEED_CUSTOM && matches(it) }, Icons.Rounded.VideoLibrary, "Add a package + view id to block any in-app feed", ::toggleRule, ::deleteRule)
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { if (tab == BlockTab.APPS) onPickApps(profileId) else showAdd = true },
-            icon = { Icon(Icons.Rounded.Add, null) },
-            text = { Text(if (tab == BlockTab.APPS) "Choose apps" else "Add") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_fab"),
-        )
+    }
     }
 
     if (showAdd) {
@@ -291,18 +357,43 @@ private fun LazyListScope.appsSection(
         item { EmptyState(Icons.Rounded.Apps, "No blocked apps", "Tap \"Choose apps\" to block apps or give them a daily time limit.") }
         return
     }
-    items(rules, key = { it.id }) { r ->
-        BentoCard(Modifier.fillMaxWidth().testTag("rule_row_${r.value}")) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(r.value, repo)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(r.label ?: r.value, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (r.quotaMinutes > 0) "Limit: ${r.quotaMinutes} min/day" else "Always blocked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    itemsIndexed(rules, key = { _, r -> r.id }) { i, r ->
+        // Big task-style card: title + black round button, a meta line, then a light pill with the controls.
+        Surface(shape = RoundedCornerShape(28.dp), color = TaskCards.at(i), modifier = Modifier.fillMaxWidth().testTag("rule_row_${r.value}")) {
+            Column(Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        r.label ?: r.value, style = MaterialTheme.typography.headlineSmall, color = TaskCards.Ink,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    InkCircleButton(Icons.Rounded.Delete, "Delete", Modifier.testTag("rule_delete_${r.value}")) { onDelete(r) }
                 }
-                IconButton(onClick = { onQuota(r) }) { Icon(Icons.Rounded.Timer, "Daily limit") }
-                Switch(r.enabled, { onToggle(r, it) }, modifier = Modifier.testTag("rule_toggle_${r.value}"))
-                IconButton(onClick = { onDelete(r) }, modifier = Modifier.testTag("rule_delete_${r.value}")) { Icon(Icons.Rounded.Delete, "Delete") }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Timer, null, tint = TaskCards.Ink, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (r.quotaMinutes > 0) "${r.quotaMinutes} min / day" else "Always blocked",
+                        style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                ControlPill {
+                    AppIcon(r.value, repo, size = 32.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (r.enabled) "Blocking" else "Paused", style = MaterialTheme.typography.labelLarge,
+                        color = TaskCards.Ink, modifier = Modifier.weight(1f),
+                    )
+                    Surface(onClick = { onQuota(r) }, shape = CircleShape, color = TaskCards.at(i).copy(alpha = 0.55f)) {
+                        Text(
+                            if (r.quotaMinutes > 0) "Limit" else "Set limit", style = MaterialTheme.typography.labelMedium, color = TaskCards.Ink,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    InkSwitch(r.enabled, { onToggle(r, it) }, Modifier.testTag("rule_toggle_${r.value}"))
+                }
             }
         }
     }
@@ -319,19 +410,102 @@ private fun LazyListScope.ruleList(
         item { EmptyState(icon, empty, "Use the Add button to create rules. There's no limit on how many.") }
         return
     }
-    items(rules, key = { it.id }) { r ->
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("rule_row_${r.value}"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (r.type == RuleType.FEED_CUSTOM) r.value.replace("|", " · ") else r.value, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (r.type == RuleType.KEYWORD) Text(r.keywordMode.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    itemsIndexed(rules, key = { _, r -> r.id }) { i, r ->
+        // Compact task card (lists can be long): title on the left, a light pill with the switch, black delete button.
+        Surface(shape = RoundedCornerShape(24.dp), color = TaskCards.at(i), modifier = Modifier.fillMaxWidth().testTag("rule_row_${r.value}")) {
+            Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (r.type == RuleType.FEED_CUSTOM) r.value.replace("|", " · ") else r.value,
+                        style = MaterialTheme.typography.titleMedium, color = TaskCards.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, tint = TaskCards.Ink.copy(alpha = 0.7f), modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            when (r.type) {
+                                RuleType.KEYWORD -> r.keywordMode.label
+                                RuleType.ALLOW_KEYWORD, RuleType.ALLOW_DOMAIN -> "Allowed"
+                                RuleType.FEED_CUSTOM -> "Feed rule"
+                                else -> "Incl. subdomains"
+                            },
+                            style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f),
+                        )
+                    }
+                }
+                Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.72f)) {
+                    Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        InkSwitch(r.enabled, { onToggle(r, it) }, Modifier.testTag("rule_toggle_${r.value}"))
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                InkCircleButton(Icons.Rounded.Delete, "Delete", Modifier.testTag("rule_delete_${r.value}")) { onDelete(r) }
             }
-            Switch(r.enabled, { onToggle(r, it) }, modifier = Modifier.testTag("rule_toggle_${r.value}"))
-            IconButton(onClick = { onDelete(r) }, modifier = Modifier.testTag("rule_delete_${r.value}")) { Icon(Icons.Rounded.Delete, "Delete") }
+        }
+    }
+}
+
+/** Light pill row placed on a coloured card (the "avatars + Medium" pill of the reference). */
+@Composable
+private fun ControlPill(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.72f), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
+/** Black round icon button (the "share" button of the reference). */
+@Composable
+private fun InkCircleButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = CircleShape, color = TaskCards.Ink, modifier = modifier.size(42.dp)) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(20.dp)) }
+    }
+}
+
+/** Switch drawn in ink so it reads on the coloured cards in both light and dark mode. */
+@Composable
+private fun InkSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Switch(
+        checked, onChange, modifier = modifier,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = TaskCards.Ink, checkedThumbColor = Color.White, checkedBorderColor = TaskCards.Ink,
+            uncheckedTrackColor = Color.White, uncheckedThumbColor = TaskCards.Ink.copy(alpha = 0.55f), uncheckedBorderColor = TaskCards.Ink.copy(alpha = 0.55f),
+        ),
+    )
+}
+
+@Composable
+private fun ProfileCapsule(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.inverseSurface else LocalPastels.current.card,
+    ) {
+        Text(
+            label, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/** Two-way "Blocked / Allowlist" switch drawn as a pill with an ink thumb. */
+@Composable
+private fun BlockAllowSwitch(allow: Boolean, blockedTag: String, allowTag: String, onChange: (Boolean) -> Unit) {
+    Surface(shape = CircleShape, color = LocalPastels.current.card) {
+        Row(Modifier.padding(4.dp)) {
+            listOf(false to "Blocked", true to "Allowlist").forEach { (value, label) ->
+                val sel = allow == value
+                Surface(
+                    onClick = { onChange(value) }, shape = CircleShape,
+                    color = if (sel) MaterialTheme.colorScheme.inverseSurface else Color.Transparent,
+                    modifier = Modifier.testTag(if (value) allowTag else blockedTag),
+                ) {
+                    Text(
+                        label, style = MaterialTheme.typography.labelLarge,
+                        color = if (sel) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                    )
+                }
+            }
         }
     }
 }

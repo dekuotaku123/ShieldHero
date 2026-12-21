@@ -61,7 +61,7 @@ data class AppSettings(
     // Appearance
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
-    val accent: AccentPreset = AccentPreset.SUNNY,
+    val accent: AccentPreset = AccentPreset.VIOLET,
     // Security
     val appLock: Boolean = false,
     val biometric: Boolean = false,

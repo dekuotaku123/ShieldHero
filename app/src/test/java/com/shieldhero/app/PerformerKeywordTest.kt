@@ -70,4 +70,18 @@ class PerformerKeywordTest {
         assertTrue(dm.match(url) is com.shieldhero.app.domain.DomainVerdict.Blocked)
         assertTrue(dm.match("https://www.hanime.tv/videos/hentai/x") is com.shieldhero.app.domain.DomainVerdict.Blocked)
     }
+
+    @Test fun userAddedAdultSitesAreBlocked() {
+        val psl = java.io.File("src/main/assets/PublicSuffixDatabase.list").inputStream().use { com.shieldhero.app.domain.PublicSuffixList.parse(it) }
+        val dm = com.shieldhero.app.domain.DomainMatcher(psl, adult.domains, emptyList())
+        listOf(
+            "https://www.superchatlive.com/", "https://m.kamababa.desi/video/1", "https://xvideos.com.mx/x",
+            "https://danbooru.donmai.us/posts", "https://comics.8muses.com/comics", "https://desimms.com.co/a",
+            "https://www.fuckpassvr.com/", "https://femjoy.com/", "https://f95zone.to/threads/1",
+        ).forEach { assertTrue(it, dm.match(it) is com.shieldhero.app.domain.DomainVerdict.Blocked) }
+        assertTrue(adult.domains.size == adult.domains.distinct().size)
+        // Normal sites must stay reachable.
+        listOf("https://www.google.com/", "https://en.wikipedia.org/wiki/Bang", "https://www.privateinternetaccess.com/")
+            .forEach { assertTrue(it, dm.match(it) !is com.shieldhero.app.domain.DomainVerdict.Blocked) }
+    }
 }

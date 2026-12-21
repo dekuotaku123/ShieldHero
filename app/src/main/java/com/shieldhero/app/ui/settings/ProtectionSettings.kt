@@ -72,7 +72,7 @@ fun LazyListScope.protectionSection(
     now: Long,
     onAddSafeApp: () -> Unit,
 ) {
-    item { SectionHeader("Web & app protection") }
+    item { SectionHeader("Web & app protection", arrow = true) }
     item {
         BentoCard(Modifier.fillMaxWidth().testTag("protection_card")) {
             val adultOn = "adult" in s.enabledCategories

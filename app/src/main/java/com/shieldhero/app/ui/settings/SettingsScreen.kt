@@ -99,6 +99,12 @@ import com.shieldhero.app.ui.navigation.LocalContainer
 import com.shieldhero.app.ui.navigation.LocalSnackbar
 import com.shieldhero.app.ui.theme.LocalPastels
 import com.shieldhero.app.ui.theme.LocalStatusColors
+import com.shieldhero.app.ui.theme.LocalWidgetColors
+import com.shieldhero.app.ui.theme.WidgetStyle
+import com.shieldhero.app.ui.theme.InkScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material3.Surface
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -165,20 +171,83 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         if (r.resultCode == Activity.RESULT_OK) vm.enableVpn(context)
     }
 
+    var granted by remember { mutableStateOf(0 to 1) }
+    LifecycleResumeEffect(Unit) {
+        val items = Permissions.applicableItems()
+        granted = items.count { Permissions.isGranted(context, it) } to items.size.coerceAtLeast(1)
+        onPauseOrDispose { }
+    }
+
     val s = settings ?: return
+    WidgetStyle {
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding().testTag("screen_settings"),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { Text("Settings", style = MaterialTheme.typography.headlineLarge) }
+        item {
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 4.dp)) {
+                Text("Settings", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
+                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // ---- Summary widgets ------------------------------------------------------------------
+        item {
+            val w = LocalWidgetColors.current
+            val active = s.protectionActive(nowTick)
+            Row(Modifier.fillMaxWidth().height(164.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Ink tile: protection status.
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = w.ink, modifier = Modifier.weight(1.15f).fillMaxHeight().testTag("summary_protection")) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Protection", style = MaterialTheme.typography.titleSmall, color = w.onInk, modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.NorthEast, null, tint = w.onInk, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(if (active) "On" else if (s.isPaused(nowTick)) "Paused" else "Off", style = MaterialTheme.typography.displayMedium, color = w.onInk)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (active) w.accent else w.onInk.copy(alpha = 0.4f)))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (s.strictEnabled) "Strict Mode on" else "Strict Mode off", style = MaterialTheme.typography.labelMedium, color = w.onInk.copy(alpha = 0.7f))
+                        }
+                    }
+                }
+                // White tile: setup ring.
+                Surface(
+                    onClick = onOpenPermissions, shape = MaterialTheme.shapes.extraLarge, color = w.tile,
+                    modifier = Modifier.weight(1f).fillMaxHeight().testTag("summary_setup"),
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Setup", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.NorthEast, null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
+                            com.shieldhero.app.ui.common.RingProgress(granted.first / granted.second.toFloat(), w.accent, Modifier.size(84.dp), stroke = 9.dp)
+                            Text("${granted.first}/${granted.second}", style = MaterialTheme.typography.titleLarge)
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        item {
+            val w = LocalWidgetColors.current
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatTile("Partners", "${partners.size}", if (s.partnerLock) "Lock on" else "Lock off", Modifier.weight(1f))
+                StatTile("Uninstall guard", if (adminActive) "On" else "Off", if (adminActive) "Device admin" else "Not active", Modifier.weight(1f), highlight = adminActive)
+                StatTile("DNS", if (s.vpnEnabled && vpnRunning) "On" else "Off", "Filter", Modifier.weight(1f))
+            }
+        }
 
         // ---- Web & app protection (first, so it is easy to find) ---------------------------
         protectionSection(s, pvm, browsers, c.installedApps, gate, nowTick) { pvm.loadApps(); showSafePicker = true }
 
         // ---- Strict mode -----------------------------------------------------------------
-        item { SectionHeader("Strict Mode & anti-bypass") }
+        item { SectionHeader("Strict Mode & anti-bypass", arrow = true) }
         item {
+            InkScope {
             BentoCard(Modifier.fillMaxWidth()) {
                 SwitchRow(
                     "Strict Mode", s.strictEnabled,
@@ -252,6 +321,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     }
                 }
             }
+            }
         }
         item {
             BentoCard(Modifier.fillMaxWidth()) {
@@ -285,7 +355,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         }
 
         // ---- Partners ---------------------------------------------------------------------
-        item { SectionHeader("Accountability partners") }
+        item { SectionHeader("Accountability partners", arrow = true) }
         item {
             BentoCard(Modifier.fillMaxWidth().testTag("partners_card")) {
                 SwitchRow(
@@ -336,7 +406,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         }
 
         // ---- Appearance --------------------------------------------------------------------
-        item { SectionHeader("Appearance") }
+        item { SectionHeader("Appearance", arrow = true) }
         item {
             BentoCard(Modifier.fillMaxWidth()) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -364,7 +434,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         }
 
         // ---- Security ------------------------------------------------------------------------
-        item { SectionHeader("Security & privacy") }
+        item { SectionHeader("Security & privacy", arrow = true) }
         item {
             BentoCard(Modifier.fillMaxWidth()) {
                 NavRow(if (vm.pinStore.hasPin()) "Change app PIN" else "Set app PIN", "Used for app lock and the PIN unlock method", Icons.Rounded.Lock) {
@@ -389,7 +459,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         }
 
         // ---- DNS filter -------------------------------------------------------------------------
-        item { SectionHeader("DNS filter") }
+        item { SectionHeader("DNS filter", arrow = true) }
         item {
             BentoCard(Modifier.fillMaxWidth()) {
                 SwitchRow(
@@ -412,7 +482,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
         }
 
         // ---- Backup -------------------------------------------------------------------------------
-        item { SectionHeader("Backup & data") }
+        item { SectionHeader("Backup & data", arrow = true) }
         item {
             BentoCard(Modifier.fillMaxWidth()) {
                 NavRow("Export backup", "Rules, profiles, schedules and preferences as JSON", Icons.Rounded.Backup) { exportLauncher.launch("shieldhero-backup.json") }
@@ -427,6 +497,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 Text("Every feature included. No ads, no accounts, no tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
     }
 
     if (showPin) PinDialog(onDismiss = { showPin = false }) { pin ->
@@ -537,4 +608,17 @@ private fun AddPartnerDialog(onDismiss: () -> Unit, onAdd: (String, String) -> U
         confirmButton = { Button(onClick = { onAdd(name, email) }, enabled = valid, modifier = Modifier.testTag("partner_save")) { Text("Create code") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Small white widget with a big value, like the stat tiles of the reference. */
+@Composable
+private fun StatTile(title: String, value: String, caption: String, modifier: Modifier = Modifier, highlight: Boolean = false) {
+    val w = LocalWidgetColors.current
+    Surface(shape = MaterialTheme.shapes.large, color = w.tile, modifier = modifier) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = w.muted, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = if (highlight) w.accent else w.onTile)
+            Text(caption, style = MaterialTheme.typography.labelSmall, color = w.muted, maxLines = 1)
+        }
+    }
 }

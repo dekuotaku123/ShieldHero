@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -140,49 +141,35 @@ fun MainScaffold(snackbar: SnackbarHostState, nav: NavHostController = rememberN
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBar) {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    Row(
-                        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                // Floating pill: ink in light mode, white in dark mode. The selected tab sits in a circle.
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp)) {
+                    Surface(
+                        shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 8.dp,
+                        modifier = Modifier.fillMaxWidth().testTag("bottom_pill"),
                     ) {
-                        Routes.tabs.forEach { tab ->
-                            val selected = route.startsWith(tab.route)
-                            val go = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
-                            if (tab.route == Routes.FOCUS) {
-                                // Centre action: raised yellow circle, like a primary "+" button.
-                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    val scale by androidx.compose.animation.core.animateFloatAsState(if (selected) 1.08f else 1f, label = "fab")
-                                    Surface(
-                                        onClick = go, shape = CircleShape, color = MaterialTheme.colorScheme.primary,
-                                        shadowElevation = 6.dp,
-                                        modifier = Modifier.size(56.dp).graphicsLayer { scaleX = scale; scaleY = scale }.testTag("tab_${tab.route}"),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(tab.icon, tab.label, tint = MaterialTheme.colorScheme.onPrimary)
-                                        }
+                        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Routes.tabs.forEach { tab ->
+                                val selected = route.startsWith(tab.route)
+                                val go = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    nav.navigate(tab.route) {
+                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
                                 }
-                            } else {
-                                val tint by androidx.compose.animation.animateColorAsState(
-                                    if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, label = "tabTint",
+                                val bubble by androidx.compose.animation.animateColorAsState(
+                                    if (selected) MaterialTheme.colorScheme.inverseOnSurface else Color.Transparent, label = "tabBubble",
                                 )
-                                Column(
-                                    Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClick = go)
-                                        .padding(vertical = 6.dp).testTag("tab_${tab.route}"),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Icon(tab.icon, null, tint = tint)
-                                    Text(
-                                        tab.label, style = MaterialTheme.typography.labelMedium, color = tint,
-                                        fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
-                                    )
+                                val tint by androidx.compose.animation.animateColorAsState(
+                                    if (selected) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.62f),
+                                    label = "tabTint",
+                                )
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    Box(
+                                        Modifier.size(52.dp).clip(CircleShape).background(bubble).clickable(onClick = go).testTag("tab_${tab.route}"),
+                                        contentAlignment = Alignment.Center,
+                                    ) { Icon(tab.icon, tab.label, tint = tint) }
                                 }
                             }
                         }

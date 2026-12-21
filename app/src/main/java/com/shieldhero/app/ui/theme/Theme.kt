@@ -22,11 +22,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.googlefonts.Font
 import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.shieldhero.app.R
 import com.shieldhero.app.domain.model.AccentPreset
 import com.shieldhero.app.domain.model.ThemeMode
 
 // ---- Fonts -----------------------------------------------------------------------------------
+// Downloadable Google Fonts (fetched once by Play services, no bundled files).
 
 private val provider = GoogleFont.Provider(
     providerAuthority = "com.google.android.gms.fonts",
@@ -37,25 +39,30 @@ private val provider = GoogleFont.Provider(
 private fun googleFamily(name: String, vararg weights: FontWeight) =
     FontFamily(weights.map { Font(googleFont = GoogleFont(name), fontProvider = provider, weight = it) })
 
+/** Bold geometric display face for headings and big numbers. */
+val Lexend = googleFamily("Lexend", FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold)
 val JakartaSans = googleFamily("Plus Jakarta Sans", FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold)
 val JetBrainsMono = googleFamily("JetBrains Mono", FontWeight.Normal, FontWeight.Medium, FontWeight.Bold)
 
 private val base = Typography()
+private fun display(size: Int, weight: FontWeight = FontWeight.Bold, tracking: Double = -0.02) =
+    base.displayLarge.copy(fontFamily = Lexend, fontWeight = weight, fontSize = size.sp, lineHeight = (size * 1.12).sp, letterSpacing = (size * tracking).sp)
+
 val ShieldTypography = Typography(
-    displayLarge = base.displayLarge.copy(fontFamily = JakartaSans, fontWeight = FontWeight.Bold),
-    displayMedium = base.displayMedium.copy(fontFamily = JakartaSans, fontWeight = FontWeight.Bold),
-    displaySmall = base.displaySmall.copy(fontFamily = JakartaSans, fontWeight = FontWeight.Bold),
-    headlineLarge = base.headlineLarge.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
-    headlineMedium = base.headlineMedium.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
-    headlineSmall = base.headlineSmall.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
-    titleLarge = base.titleLarge.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
-    titleMedium = base.titleMedium.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
-    titleSmall = base.titleSmall.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
+    displayLarge = display(52),
+    displayMedium = display(42),
+    displaySmall = display(34),
+    headlineLarge = display(30),
+    headlineMedium = display(26),
+    headlineSmall = display(22, FontWeight.SemiBold),
+    titleLarge = display(20, FontWeight.SemiBold, -0.01),
+    titleMedium = base.titleMedium.copy(fontFamily = Lexend, fontWeight = FontWeight.SemiBold),
+    titleSmall = base.titleSmall.copy(fontFamily = Lexend, fontWeight = FontWeight.SemiBold),
     bodyLarge = base.bodyLarge.copy(fontFamily = JakartaSans),
     bodyMedium = base.bodyMedium.copy(fontFamily = JakartaSans),
     bodySmall = base.bodySmall.copy(fontFamily = JakartaSans),
     labelLarge = base.labelLarge.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
-    labelMedium = base.labelMedium.copy(fontFamily = JakartaSans, fontWeight = FontWeight.Medium),
+    labelMedium = base.labelMedium.copy(fontFamily = JakartaSans, fontWeight = FontWeight.SemiBold),
     labelSmall = base.labelSmall.copy(fontFamily = JakartaSans, fontWeight = FontWeight.Medium),
 )
 
@@ -63,8 +70,8 @@ val ShieldShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(30.dp),
 )
 
 // ---- Colours ---------------------------------------------------------------------------------
@@ -73,6 +80,7 @@ private data class Tone(val primary: Long, val onPrimary: Long, val container: L
 private data class AccentTones(val light: Tone, val dark: Tone)
 
 private val accents = mapOf(
+    AccentPreset.VIOLET to AccentTones(Tone(0xFF6D4DF2, 0xFFFFFFFF, 0xFFE7E0FF, 0xFF22126B), Tone(0xFFB9A6F7, 0xFF1D1240, 0xFF3A2C86, 0xFFE7E0FF)),
     AccentPreset.SUNNY to AccentTones(Tone(0xFFF9B921, 0xFF1C1B1A, 0xFFFFE7A8, 0xFF4A3500), Tone(0xFFFFC94A, 0xFF2E2200, 0xFF5C4300, 0xFFFFE7A8)),
     AccentPreset.EMERALD to AccentTones(Tone(0xFF059669, 0xFFFFFFFF, 0xFFD1FAE5, 0xFF064E3B), Tone(0xFF34D399, 0xFF003826, 0xFF065F46, 0xFFA7F3D0)),
     AccentPreset.INDIGO to AccentTones(Tone(0xFF4F46E5, 0xFFFFFFFF, 0xFFE0E7FF, 0xFF312E81), Tone(0xFFA5B4FC, 0xFF1E1B4B, 0xFF3730A3, 0xFFE0E7FF)),
@@ -83,37 +91,45 @@ private val accents = mapOf(
 
 private fun c(v: Long) = Color(v)
 
+private val Ink = c(0xFF111114)
+
+/** One background for the whole app (light / dark). */
+private val AppBoardLight = c(0xFFECEBE8)
+private val AppBoardDark = c(0xFF0A0A0C)
+
 fun shieldColorScheme(dark: Boolean, amoled: Boolean, accent: AccentPreset): ColorScheme {
     val tones = accents.getValue(accent)
     return if (dark) {
         val t = tones.dark
-        val bg = if (amoled) c(0xFF000000) else c(0xFF161412)
+        val bg = if (amoled) c(0xFF000000) else AppBoardDark
         darkColorScheme(
             primary = c(t.primary), onPrimary = c(t.onPrimary), primaryContainer = c(t.container), onPrimaryContainer = c(t.onContainer),
-            secondary = c(0xFFC4B9FF), onSecondary = c(0xFF2A1F66), secondaryContainer = c(0xFF3F3480), onSecondaryContainer = c(0xFFE6E0FF),
-            tertiary = c(0xFFB5CF6B), onTertiary = c(0xFF233300), tertiaryContainer = c(0xFF3F5212), onTertiaryContainer = c(0xFFDCEBB4),
-            error = c(0xFFFF8A80), onError = c(0xFF4A0A05), errorContainer = c(0xFF7A2A22), onErrorContainer = c(0xFFFFDAD5),
-            background = bg, onBackground = c(0xFFF1EDE7), surface = bg, onSurface = c(0xFFF1EDE7),
-            surfaceVariant = c(if (amoled) 0xFF1E1C1A else 0xFF34302C), onSurfaceVariant = c(0xFFB3ACA3),
-            surfaceContainerLowest = c(if (amoled) 0xFF000000 else 0xFF0F0E0D),
-            surfaceContainerLow = c(if (amoled) 0xFF0B0A09 else 0xFF1D1B19),
-            surfaceContainer = c(if (amoled) 0xFF121110 else 0xFF23211E),
-            surfaceContainerHigh = c(if (amoled) 0xFF181716 else 0xFF2A2724),
-            surfaceContainerHighest = c(if (amoled) 0xFF22201E else 0xFF34302C),
-            outline = c(0xFF5A544D), outlineVariant = c(0xFF3A3632),
+            secondary = c(0xFFA9B3FA), onSecondary = c(0xFF151C5C), secondaryContainer = c(0xFF2B3480), onSecondaryContainer = c(0xFFE0E4FF),
+            tertiary = c(0xFF8FE0AE), onTertiary = c(0xFF00391B), tertiaryContainer = c(0xFF1C5233), onTertiaryContainer = c(0xFFC8F5D7),
+            error = c(0xFFFF7A66), onError = c(0xFF4A0A05), errorContainer = c(0xFF7A2A22), onErrorContainer = c(0xFFFFDAD5),
+            background = bg, onBackground = c(0xFFF7F6FA), surface = bg, onSurface = c(0xFFF7F6FA),
+            surfaceVariant = c(0xFF24232A), onSurfaceVariant = c(0xFFA8A6B3),
+            surfaceContainerLowest = bg,
+            surfaceContainerLow = c(if (amoled) 0xFF0E0E11 else 0xFF141418),
+            surfaceContainer = c(if (amoled) 0xFF141418 else 0xFF1A1A1F),
+            surfaceContainerHigh = c(if (amoled) 0xFF1B1B20 else 0xFF222228),
+            surfaceContainerHighest = c(if (amoled) 0xFF24242A else 0xFF2B2B32),
+            inverseSurface = c(0xFFF7F6FA), inverseOnSurface = Ink,
+            outline = c(0xFF55535E), outlineVariant = c(0xFF2E2D35),
         )
     } else {
         val t = tones.light
         lightColorScheme(
             primary = c(t.primary), onPrimary = c(t.onPrimary), primaryContainer = c(t.container), onPrimaryContainer = c(t.onContainer),
-            secondary = c(0xFF6C5BD4), onSecondary = c(0xFFFFFFFF), secondaryContainer = c(0xFFE3DEFA), onSecondaryContainer = c(0xFF2A1F66),
-            tertiary = c(0xFF6F8F2A), onTertiary = c(0xFFFFFFFF), tertiaryContainer = c(0xFFE4EDC8), onTertiaryContainer = c(0xFF2B3A08),
-            error = c(0xFFC2412E), onError = c(0xFFFFFFFF), errorContainer = c(0xFFF6D6D1), onErrorContainer = c(0xFF6B1A10),
-            background = c(0xFFEFEDE9), onBackground = c(0xFF1C1B1A), surface = c(0xFFEFEDE9), onSurface = c(0xFF1C1B1A),
-            surfaceVariant = c(0xFFE0DCD6), onSurfaceVariant = c(0xFF6F6A64),
-            surfaceContainerLowest = c(0xFFFFFFFF), surfaceContainerLow = c(0xFFF7F5F2), surfaceContainer = c(0xFFF3F1ED),
-            surfaceContainerHigh = c(0xFFE9E6E1), surfaceContainerHighest = c(0xFFE0DCD6),
-            outline = c(0xFFBDB7AF), outlineVariant = c(0xFFE2DED8),
+            secondary = c(0xFF4655D4), onSecondary = c(0xFFFFFFFF), secondaryContainer = c(0xFFE0E4FF), onSecondaryContainer = c(0xFF151C5C),
+            tertiary = c(0xFF1F8A4C), onTertiary = c(0xFFFFFFFF), tertiaryContainer = c(0xFFC8F5D7), onTertiaryContainer = c(0xFF00391B),
+            error = c(0xFFD93A1F), onError = c(0xFFFFFFFF), errorContainer = c(0xFFFFDAD3), onErrorContainer = c(0xFF5C1408),
+            background = AppBoardLight, onBackground = Ink, surface = AppBoardLight, onSurface = Ink,
+            surfaceVariant = c(0xFFEFEDF5), onSurfaceVariant = c(0xFF6B6878),
+            surfaceContainerLowest = c(0xFFFFFFFF), surfaceContainerLow = c(0xFFF8F7FB), surfaceContainer = c(0xFFF3F1F8),
+            surfaceContainerHigh = c(0xFFECEAF3), surfaceContainerHighest = c(0xFFE4E2EC),
+            inverseSurface = Ink, inverseOnSurface = c(0xFFFFFFFF),
+            outline = c(0xFFC9C6D3), outlineVariant = c(0xFFE7E5EE),
         )
     }
 }
@@ -122,57 +138,105 @@ fun shieldColorScheme(dark: Boolean, amoled: Boolean, accent: AccentPreset): Col
 @Immutable
 data class StatusColors(val success: Color, val warning: Color, val danger: Color, val focus: Color)
 
-/** Soft card colours (pink / lavender / sand / yellow) with matching text and tag colours. */
+/** Vivid card colour with matching text and tag colours. */
 @Immutable
 data class Pastel(val container: Color, val content: Color, val tag: Color)
 
 @Immutable
 data class PastelPalette(
+    /** Orange card (the "Yoga Group" card of the home screen). */
     val yellow: Pastel,
     val pink: Pastel,
     val lavender: Pastel,
+    /** Neutral card, used for "off" states. */
     val sand: Pastel,
     val olive: Pastel,
-    /** Card surface used for white "bento" cards. */
+    /** Periwinkle blue card. */
+    val blue: Pastel,
+    /** Card surface used for plain "bento" cards. */
     val card: Color,
     /** Bar chart colours, in order. */
     val chart: List<Color>,
     val dark: Boolean,
 )
 
+// The vivid cards look the same in light and dark mode (as in the reference), with dark text.
+private val Orange = Pastel(c(0xFFFDB45C), Ink, c(0xFF9A4A00))
+private val Pink = Pastel(c(0xFFF57BCD), Ink, c(0xFF8A1162))
+private val Lavender = Pastel(c(0xFFB9A6F7), Ink, c(0xFF4B2FB8))
+private val Blue = Pastel(c(0xFF8E9CF4), Ink, c(0xFF22309E))
+private val Mint = Pastel(c(0xFFA6E7BD), Ink, c(0xFF1C6B3B))
+private val Chart = listOf(c(0xFF8E9CF4), c(0xFFFDB45C), c(0xFFF57BCD), c(0xFFB9A6F7), c(0xFF6FD39A), c(0xFFFF8A65))
+
 private val LightPastels = PastelPalette(
-    yellow = Pastel(c(0xFFFCC53A), c(0xFF1C1B1A), c(0xFF8A5A00)),
-    pink = Pastel(c(0xFFF6D6D1), c(0xFF2B1D1A), c(0xFFC2412E)),
-    lavender = Pastel(c(0xFFE3DEFA), c(0xFF1F1A3A), c(0xFF6C5BD4)),
-    sand = Pastel(c(0xFFD9D1C7), c(0xFF2A2621), c(0xFF6F6A64)),
-    olive = Pastel(c(0xFFDCE8B8), c(0xFF22300A), c(0xFF6F8F2A)),
+    yellow = Orange, pink = Pink, lavender = Lavender, blue = Blue, olive = Mint,
+    sand = Pastel(c(0xFFFFFFFF), Ink, c(0xFF6B6878)),
     card = c(0xFFFFFFFF),
-    chart = listOf(c(0xFFFBBF24), c(0xFF6E4034), c(0xFF84A62E), c(0xFF7B7365), c(0xFF8E7CF0), c(0xFFE07A5F)),
+    chart = Chart,
     dark = false,
 )
 
 private fun darkPastels(amoled: Boolean) = PastelPalette(
-    yellow = Pastel(c(0xFFFFC94A), c(0xFF1C1B1A), c(0xFF5C4300)),
-    pink = Pastel(c(0xFF4A2E2A), c(0xFFF6D6D1), c(0xFFFF9C8C)),
-    lavender = Pastel(c(0xFF332D55), c(0xFFE6E0FF), c(0xFFC4B9FF)),
-    sand = Pastel(c(0xFF3B3631), c(0xFFEDE6DC), c(0xFFC9BFB2)),
-    olive = Pastel(c(0xFF323D1A), c(0xFFDCEBB4), c(0xFFB5CF6B)),
-    card = if (amoled) c(0xFF121110) else c(0xFF24211E),
-    chart = listOf(c(0xFFFFC94A), c(0xFFC07A62), c(0xFFA4C74F), c(0xFFA39A8D), c(0xFFA799FF), c(0xFFF09A80)),
+    yellow = Orange, pink = Pink, lavender = Lavender, blue = Blue, olive = Mint,
+    sand = Pastel(c(0xFF26252C), c(0xFFEDECF2), c(0xFFA8A6B3)),
+    card = c(0xFF1C1C21),
+    chart = Chart,
     dark = true,
 )
 
 val LocalPastels = staticCompositionLocalOf { LightPastels }
 
-val LocalStatusColors = staticCompositionLocalOf {
-    StatusColors(Color(0xFF84A62E), Color(0xFFF5B82E), Color(0xFFC2412E), Color(0xFF7C6BE0))
+/** "Task card" colours (lime, yellow, stone, coral) used by the Blocklist cards; same in light and dark. */
+object TaskCards {
+    val Lime = c(0xFFD3E38A)
+    val Yellow = c(0xFFFFD25E)
+    val Stone = c(0xFFDDDCD5)
+    val Coral = c(0xFFF4654F)
+    val Ink = c(0xFF111114)
+    val all = listOf(Lime, Yellow, Stone, Coral)
+    fun at(i: Int) = all[((i % all.size) + all.size) % all.size]
 }
+
+val LocalStatusColors = staticCompositionLocalOf {
+    StatusColors(Color(0xFF1F8A4C), Color(0xFFE08A00), Color(0xFFD93A1F), Color(0xFF6D4DF2))
+}
+
+// ---- Widget style (Settings, Blocklist) ------------------------------------------------------
+
+/**
+ * Colours of the "widget board" look used by Settings and Blocklist: a soft grey board with
+ * white tiles and black "ink" tiles, and one hot red-orange accent.
+ */
+@Immutable
+data class WidgetColors(
+    val board: Color,
+    val tile: Color,
+    val onTile: Color,
+    val ink: Color,
+    val onInk: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val muted: Color,
+    val dark: Boolean,
+)
+
+private val LightWidgets = WidgetColors(
+    board = AppBoardLight, tile = c(0xFFFFFFFF), onTile = Ink, ink = c(0xFF0E0E10), onInk = c(0xFFFFFFFF),
+    accent = c(0xFFF2401D), onAccent = c(0xFFFFFFFF), muted = c(0xFF77757F), dark = false,
+)
+
+private fun darkWidgets(amoled: Boolean) = WidgetColors(
+    board = if (amoled) c(0xFF000000) else AppBoardDark, tile = c(0xFF1C1C21), onTile = c(0xFFF7F6FA),
+    ink = c(0xFFF4F3EF), onInk = Ink, accent = c(0xFFFF5A3C), onAccent = c(0xFFFFFFFF), muted = c(0xFFA8A6B3), dark = true,
+)
+
+val LocalWidgetColors = staticCompositionLocalOf { LightWidgets }
 
 @Composable
 fun ShieldTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = false,
-    accent: AccentPreset = AccentPreset.SUNNY,
+    accent: AccentPreset = AccentPreset.VIOLET,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -190,11 +254,48 @@ fun ShieldTheme(
     }
     val pastels = if (dark) darkPastels(amoled) else LightPastels
     val status = if (dark) {
-        StatusColors(Color(0xFFA4C74F), Color(0xFFFFC94A), Color(0xFFFF8A80), Color(0xFFA799FF))
+        StatusColors(Color(0xFF6FD39A), Color(0xFFFDB45C), Color(0xFFFF7A66), Color(0xFFB9A6F7))
     } else {
-        StatusColors(Color(0xFF6F8F2A), Color(0xFFE0A100), Color(0xFFC2412E), Color(0xFF6C5BD4))
+        StatusColors(Color(0xFF1F8A4C), Color(0xFFE08A00), Color(0xFFD93A1F), Color(0xFF6D4DF2))
     }
-    CompositionLocalProvider(LocalPastels provides pastels, LocalStatusColors provides status) {
+    val widgets = if (dark) darkWidgets(amoled) else LightWidgets
+    CompositionLocalProvider(LocalPastels provides pastels, LocalStatusColors provides status, LocalWidgetColors provides widgets) {
         MaterialTheme(colorScheme = scheme, typography = ShieldTypography, shapes = ShieldShapes, content = content)
+    }
+}
+
+/**
+ * Gives Settings / Blocklist the widget-board look: grey board, white tiles, red accent for
+ * switches, sliders and buttons. Everything inside keeps using MaterialTheme as usual.
+ */
+@Composable
+fun WidgetStyle(content: @Composable () -> Unit) {
+    val w = LocalWidgetColors.current
+    val base = MaterialTheme.colorScheme
+    val scheme = base.copy(
+        primary = w.accent, onPrimary = w.onAccent,
+        primaryContainer = w.accent.copy(alpha = 0.16f), onPrimaryContainer = w.onTile,
+        secondaryContainer = w.accent.copy(alpha = 0.16f), onSecondaryContainer = w.onTile,
+        background = w.board, surface = w.board, onBackground = w.onTile, onSurface = w.onTile,
+        onSurfaceVariant = w.muted,
+    )
+    CompositionLocalProvider(LocalPastels provides LocalPastels.current.copy(card = w.tile)) {
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+    }
+}
+
+/** Colours for content placed on an "ink" (black in light mode) tile. */
+@Composable
+fun InkScope(content: @Composable () -> Unit) {
+    val w = LocalWidgetColors.current
+    val base = MaterialTheme.colorScheme
+    val scheme = base.copy(
+        background = w.ink, surface = w.ink, onBackground = w.onInk, onSurface = w.onInk,
+        onSurfaceVariant = w.onInk.copy(alpha = 0.62f),
+        outline = w.onInk.copy(alpha = 0.3f), outlineVariant = w.onInk.copy(alpha = 0.16f),
+        surfaceContainerHighest = w.onInk.copy(alpha = 0.18f),
+    )
+    CompositionLocalProvider(LocalPastels provides LocalPastels.current.copy(card = w.ink)) {
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
     }
 }

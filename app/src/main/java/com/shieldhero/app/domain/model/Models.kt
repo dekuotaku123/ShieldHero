@@ -50,6 +50,7 @@ enum class AccentPreset(val label: String, val seed: Long) {
     SKY("Sky", 0xFF0EA5E9),
     AMBER("Amber", 0xFFF59E0B),
     CORAL("Coral", 0xFFF43F5E),
+    VIOLET("Violet", 0xFF7C5CFA),
 }
 
 /** Profile id used for rules that are always on (not tied to a profile). */
