@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%2218%2018%2072%2072%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23DCD0FF%22/%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%23B19BFA%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%237C5CFA%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20x%3D%2218%22%20y%3D%2218%22%20width%3D%2272%22%20height%3D%2272%22%20rx%3D%2215%22%20fill%3D%22url%28%23g%29%22/%3E%3Cpath%20fill%3D%22%23111114%22%20d%3D%22M54%2029c8%204.5%2015.5%206.5%2022.5%206.5%201.1%200%201.5.7%201.5%201.8V53c0%2014.5-10.5%2024-24%2029-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8%201.5-1.8%207%200%2014.5-2%2022.5-6.5z%22/%3E%3Cellipse%20cx%3D%2247%22%20cy%3D%2252%22%20rx%3D%224.4%22%20ry%3D%227.2%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%2262%22%20cy%3D%2252%22%20rx%3D%224.4%22%20ry%3D%227.2%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%2248.4%22%20cy%3D%2249.2%22%20rx%3D%222%22%20ry%3D%222.6%22%20fill%3D%22%23111114%22/%3E%3Cellipse%20cx%3D%2263.4%22%20cy%3D%2249.2%22%20rx%3D%222%22%20ry%3D%222.6%22%20fill%3D%22%23111114%22/%3E%3Cpath%20fill%3D%22%23FDB45C%22%20d%3D%22M74%2024.5Q75.2%2030.8%2081.5%2032%2075.2%2033.2%2074%2039.5%2072.8%2033.2%2066.5%2032%2072.8%2030.8%2074%2024.5z%22/%3E%3C/svg%3E">
 <title>ShieldHero PC</title>
 <style>
   /* Neo-brutalist: cream board, thick black outlines, hard offset shadows, vivid flat colours. */
@@ -24,7 +25,7 @@
   h2:nth-of-type(2n)::before { background: var(--teal); }
   h2:nth-of-type(3n)::before { background: var(--purple); }
   .top { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
-  .badge { width: 56px; height: 56px; border-radius: var(--r); background: var(--red); border: var(--bw) solid var(--ink); box-shadow: var(--shadow); display: grid; place-items: center; flex: none; }
+  .badge { width: 56px; height: 56px; border-radius: var(--r); background: linear-gradient(#DCD0FF, #B19BFA 55%, #7C5CFA); border: var(--bw) solid var(--ink); box-shadow: var(--shadow); display: grid; place-items: center; flex: none; }
   .sub { color: var(--muted); }
   .grid { display: grid; gap: 18px; }
   .g-hero { grid-template-columns: 1.6fr 1fr; }
@@ -97,13 +98,13 @@
   <span class="deco" style="right:-40px;top:420px;width:16px;height:16px;background:var(--yellow)"></span>
   <span class="deco" style="left:-48px;top:520px;width:22px;height:22px;background:var(--purple);border-radius:50%"></span>
   <div class="top">
-    <div class="badge"><svg width="32" height="32" viewBox="0 0 108 108"><path fill="#fff" stroke="#121212" stroke-width="5" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#111114"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#111114"/></svg></div>
+    <div class="badge"><svg width="42" height="42" viewBox="24 20 62 66"><path fill="#111114" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="48.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><ellipse cx="63.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><path fill="#FDB45C" stroke="#111114" stroke-width="2" stroke-linejoin="round" d="M74 24.5Q75.2 30.8 81.5 32 75.2 33.2 74 39.5 72.8 33.2 66.5 32 72.8 30.8 74 24.5z"/></svg></div>
     <div style="flex:1"><h1>ShieldHero PC</h1><div class="sub" id="today"></div></div>
   </div>
 
   <div class="grid g-hero">
     <div class="card hero" id="hero">
-      <div class="tileicon" aria-hidden="true"><svg width="46" height="46" viewBox="0 0 108 108"><path fill="#fff" stroke="#121212" stroke-width="6" stroke-linejoin="round" d="M54 22c9 5 17.5 7.3 25.5 7.3v24C79.5 70 67.5 80.5 54 86 40.5 80.5 28.5 70 28.5 53.3v-24C36.5 29.3 45 27 54 22z"/><ellipse cx="46" cy="52" rx="4.4" ry="7.2" fill="#121212"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#121212"/></svg></div>
+      <div class="tileicon" aria-hidden="true"><svg width="54" height="54" viewBox="24 20 62 66"><path fill="#111114" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="48.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><ellipse cx="63.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><path fill="#FDB45C" stroke="#111114" stroke-width="2" stroke-linejoin="round" d="M74 24.5Q75.2 30.8 81.5 32 75.2 33.2 74 39.5 72.8 33.2 66.5 32 72.8 30.8 74 24.5z"/></svg></div>
       <div class="sub" style="font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:13px" id="heroLabel">Whole-PC shield</div>
       <div class="big" id="heroTitle">Loading…</div>
       <p id="heroText"></p>
