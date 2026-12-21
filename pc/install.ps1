@@ -18,9 +18,13 @@ if ($existing) {
 }
 
 New-Item -ItemType Directory -Force $dest, (Join-Path $dest 'ui') | Out-Null
+# An open dashboard window keeps its files in use, so close it before copying.
+Get-Process ShieldHeroPC-Launcher -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $src 'ShieldHeroPC.exe'), (Join-Path $src 'ShieldHeroPC-Launcher.exe'), (Join-Path $src 'adult-domains.txt'), (Join-Path $src 'uninstall.ps1') $dest -Force
 Copy-Item (Join-Path $src 'ui\index.html') (Join-Path $dest 'ui\index.html') -Force
 Copy-Item (Join-Path $src 'adult-keywords.txt') $dest -Force
+# The dashboard app's WebView2 files (Microsoft-signed).
+Copy-Item (Join-Path $src '*.dll') $dest -Force
 if (Test-Path (Join-Path $dest 'extension')) { Remove-Item -Recurse -Force (Join-Path $dest 'extension') }
 Copy-Item (Join-Path $src 'extension') (Join-Path $dest 'extension') -Recurse -Force
 

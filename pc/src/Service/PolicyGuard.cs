@@ -21,13 +21,31 @@ namespace ShieldHeroPC
             public Dictionary<string, Dictionary<string, object>> SubKeys = new Dictionary<string, Dictionary<string, object>>();
             /// <summary>Lists shared with other programs (e.g. another blocker's force-installed extensions): we only add and remove our own entries.</summary>
             public HashSet<string> Shared = new HashSet<string>();
+            /// <summary>Entries of shared lists that we manage besides our own extension (store blockers).</summary>
+            public HashSet<string> Owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             /// <summary>Values and lists we may set; removed when no longer wanted.</summary>
             public HashSet<string> Optional = new HashSet<string>();
             public bool Firefox;
         }
 
+        /// <summary>BlockNSFW, a free adult-content blocker, per browser store (Chrome Web Store serves Chrome and Brave).</summary>
+        public static readonly Dictionary<string, string> StoreBlockers = new Dictionary<string, string>
+        {
+            { "Chrome", "fiecjgpoilkhmoieaboolkfmgbnhlhop;https://clients2.google.com/service/update2/crx" },
+            { "Brave", "fiecjgpoilkhmoieaboolkfmgbnhlhop;https://clients2.google.com/service/update2/crx" },
+            { "Chromium", "fiecjgpoilkhmoieaboolkfmgbnhlhop;https://clients2.google.com/service/update2/crx" },
+            { "Edge", "imccbmfplknoadpaoopicfdpnnimgdab;https://edge.microsoft.com/extensionwebstorebase/v1/crx" },
+        };
+
+        /// <summary>Extension id of the store blocker for a browser, or null.</summary>
+        public static string StoreBlockerId(string browser)
+        {
+            string entry;
+            return StoreBlockers.TryGetValue(browser ?? "", out entry) ? entry.Split(';')[0] : null;
+        }
+
         /// <summary>What every browser should have. extId: our packed extension (null = none); enrollToken: Chrome Enterprise Core.</summary>
-        public static List<Browser> Browsers(IList<string> blocked, string extId, string enrollToken)
+        public static List<Browser> Browsers(IList<string> blocked, string extId, string enrollToken, bool storeBlocker = true)
         {
             var list = new List<Browser>();
             var json = new JavaScriptSerializer();
@@ -63,6 +81,9 @@ namespace ShieldHeroPC
                 // Shared list: entries of other programs (e.g. Extension Guard) are kept.
                 b.Shared.Add("ExtensionInstallForcelist");
                 b.Lists["ExtensionInstallForcelist"] = extId != null ? new List<string> { extId + ";" + ExtGuard.UpdateUrl } : new List<string>();
+                // A store extension installs in every browser without any manual step (Brave refuses self-hosted ones).
+                b.Owned.Add(StoreBlockers[b.Name]);
+                if (storeBlocker) b.Lists["ExtensionInstallForcelist"].Insert(0, StoreBlockers[b.Name]);
                 if (b.Name == "Chrome")
                 {
                     b.Optional.Add("CloudManagementEnrollmentToken");
@@ -84,11 +105,11 @@ namespace ShieldHeroPC
         /// <summary>SHIELDHERO_POLICY_ROOT (e.g. Software\ShieldHeroPCTest) makes tests write under HKCU instead of HKLM.</summary>
         static readonly string TestRoot = Environment.GetEnvironmentVariable("SHIELDHERO_POLICY_ROOT");
 
-        public void Enforce(bool on, IList<string> blocked, string extId, string enrollToken, bool dryRun, List<string> report)
+        public void Enforce(bool on, IList<string> blocked, string extId, string enrollToken, bool dryRun, List<string> report, bool storeBlocker = true)
         {
             using (var hklm = RegistryKey.OpenBaseKey(TestRoot != null ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, RegistryView.Registry64))
             {
-                foreach (var b in Browsers(blocked, extId, enrollToken))
+                foreach (var b in Browsers(blocked, extId, enrollToken, storeBlocker))
                 {
                     if (TestRoot != null) b.Key = TestRoot + "\\" + b.Key;
                     try
@@ -126,7 +147,7 @@ namespace ShieldHeroPC
                 foreach (var l in b.Lists)
                 {
                     var current = ReadList(key, l.Key);
-                    var wanted = b.Shared.Contains(l.Key) ? Foreign(current).Concat(l.Value).ToList() : l.Value;
+                    var wanted = b.Shared.Contains(l.Key) ? Foreign(current, b.Owned).Concat(l.Value).ToList() : l.Value;
                     if (current.SequenceEqual(wanted)) continue;
                     changes++;
                     if (!dryRun)
@@ -162,7 +183,7 @@ namespace ShieldHeroPC
                     {
                         // Only take our own entries out of a shared list.
                         var current = ReadList(key, sub);
-                        var keep = Foreign(current);
+                        var keep = Foreign(current, b.Owned);
                         if (keep.Count == current.Count) continue;
                         changes++;
                         if (!dryRun) WriteList(key, sub, keep);
@@ -181,10 +202,10 @@ namespace ShieldHeroPC
             return changes;
         }
 
-        /// <summary>Entries of a shared list that are not ours (ours point at our local update URL).</summary>
-        static List<string> Foreign(List<string> current)
+        /// <summary>Entries of a shared list that are not ours (ours point at our local update URL or are in <paramref name="owned"/>).</summary>
+        static List<string> Foreign(List<string> current, ICollection<string> owned)
         {
-            return current.Where(e => e != null && !e.EndsWith(";" + ExtGuard.UpdateUrl, StringComparison.OrdinalIgnoreCase)).ToList();
+            return current.Where(e => e != null && !e.EndsWith(";" + ExtGuard.UpdateUrl, StringComparison.OrdinalIgnoreCase) && !owned.Contains(e)).ToList();
         }
 
         static void WriteList(RegistryKey key, string name, List<string> items)

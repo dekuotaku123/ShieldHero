@@ -86,7 +86,11 @@ namespace ShieldHeroPC
                 }
                 else if (req.HttpMethod == "POST" && path == "/api/challenge")
                 {
-                    Send(res, 200, "application/json", json.Serialize(shield.NewChallenge()));
+                    string body;
+                    using (var r = new StreamReader(req.InputStream, Encoding.UTF8)) body = r.ReadToEnd();
+                    var data = string.IsNullOrWhiteSpace(body) ? new Dictionary<string, object>() : json.Deserialize<Dictionary<string, object>>(body);
+                    var action = data.ContainsKey("action") ? Convert.ToString(data["action"]) : "";
+                    Send(res, 200, "application/json", json.Serialize(shield.NewChallenge(action)));
                 }
                 else if (req.HttpMethod == "POST" && path.StartsWith("/api/do/"))
                 {

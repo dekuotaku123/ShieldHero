@@ -21,11 +21,24 @@ namespace ShieldHeroPC
             Log.ToConsole = false;
             // Challenge
             var c = Challenge.Create(5, 1000);
+            long typed = 1000 + c.MinMs;   // the earliest moment a typed answer is accepted
             Check(c.Text.Split('\n').Length == 5, "challenge has 5 lines");
-            Check(c.Accepts(c.Id, "  " + c.Text.ToUpperInvariant().Replace("\n", "   \r\n ") + " ", 2000), "challenge ignores case and spacing");
-            Check(!c.Accepts(c.Id, c.Text.Substring(1), 2000), "challenge rejects wrong text");
+            Check(c.Accepts(c.Id, "  " + c.Text.ToUpperInvariant().Replace("\n", "   \r\n ") + " ", typed), "challenge ignores case and spacing");
+            Check(!c.Accepts(c.Id, c.Text.Substring(1), typed), "challenge rejects wrong text");
             Check(!c.Accepts(c.Id, c.Text, c.ExpiresAt + 1), "challenge expires");
-            Check(!c.Accepts("other", c.Text, 2000), "challenge needs the right id");
+            Check(!c.Accepts("other", c.Text, typed), "challenge needs the right id");
+            Check(c.Check(c.Id, c.Text, typed - 1000).StartsWith("That was faster than typing"), "challenge rejects an answer faster than typing");
+            var words = Challenge.CreateWords(250, 0);
+            Check(words.WordCount == 250 && words.Text.Split('\n').Length == 25, "long challenge: 250 words, 10 per line");
+            Check(words.MinMs == 250 * Challenge.MsPerWord && words.ExpiresAt == 40 * 60000L, "long challenge: minimum typing time and 40 minutes to finish");
+            var w = Challenge.Normalize(words.Text).Split(' ');
+            var wrong = (string[])w.Clone(); wrong[36] = wrong[36] + "x";
+            Check(words.Check(words.Id, string.Join(" ", wrong), words.MinMs) == "Word 37 does not match. Fix it and try again.", "long challenge names the first wrong word, not the text");
+            Check(words.Check(words.Id, string.Join(" ", w.Take(100)), words.MinMs).StartsWith("Only 100 of 250"), "long challenge counts words typed");
+            Check(words.Check(words.Id, words.Text, words.MinMs) == null, "long challenge accepted when typed in time");
+            Check(Challenge.CreateWords(250, 0).Text != words.Text, "long challenge differs every time");
+            var png = words.RenderPng();
+            Check(png.Length > 1000 && png[1] == (byte)'P' && png[2] == (byte)'N' && png[3] == (byte)'G', "challenge rendered as a picture");
             Check(Challenge.Create(3, 0).Text.Split('\n').Length == 5, "challenge minimum is 5 lines");
 
             // Domains
@@ -114,7 +127,10 @@ namespace ShieldHeroPC
             // Browser policies: extension force-install, enrollment, developer mode
             var withExt = PolicyGuard.Browsers(new[] { "bad.test" }, "abcdefghijklmnopabcdefghijklmnop", "tok-123");
             var chrome = withExt.First(b => b.Name == "Chrome");
-            Check(chrome.Lists["ExtensionInstallForcelist"][0] == "abcdefghijklmnopabcdefghijklmnop;" + ExtGuard.UpdateUrl, "chrome force-installs the extension");
+            Check(chrome.Lists["ExtensionInstallForcelist"][0] == PolicyGuard.StoreBlockers["Chrome"] && chrome.Lists["ExtensionInstallForcelist"][1] == "abcdefghijklmnopabcdefghijklmnop;" + ExtGuard.UpdateUrl, "chrome force-installs the store blocker and our extension");
+            Check(withExt.First(b => b.Name == "Edge").Lists["ExtensionInstallForcelist"][0].StartsWith("imccbmfplknoadpaoopicfdpnnimgdab;https://edge.microsoft.com/"), "edge gets the blocker from Edge Add-ons");
+            Check(PolicyGuard.Browsers(new string[0], null, null, false).First(b => b.Name == "Brave").Lists["ExtensionInstallForcelist"].Count == 0, "store blocker can be switched off");
+            Check(PolicyGuard.StoreBlockerId("Brave") == "fiecjgpoilkhmoieaboolkfmgbnhlhop" && PolicyGuard.StoreBlockerId("Firefox") == null, "store blocker ids");
             Check(!chrome.Values.ContainsKey("ExtensionSettings") && chrome.Optional.Contains("ExtensionSettings"), "old ExtensionSettings policy is cleaned up");
             Check(Convert.ToString(chrome.Values["CloudManagementEnrollmentToken"]) == "tok-123", "chrome enrollment token");
             Check(!withExt.First(b => b.Name == "Brave").Values.ContainsKey("CloudManagementEnrollmentToken"), "enrollment is chrome only");
@@ -124,7 +140,7 @@ namespace ShieldHeroPC
             Check(withExt.First(b => b.Name == "Edge").Values.ContainsKey("InPrivateModeAvailability") && !withExt.First(b => b.Name == "Edge").Values.ContainsKey("IncognitoModeAvailability"), "edge InPrivate policy");
             Check(withExt.First(b => b.Firefox).Lists[@"WebsiteFilter\Block"].Contains("*://*.bad.test/*"), "firefox block patterns");
             var noExt = PolicyGuard.Browsers(new string[0], null, null).First(b => b.Name == "Chrome");
-            Check(noExt.Lists["ExtensionInstallForcelist"].Count == 0 && !noExt.Values.ContainsKey("CloudManagementEnrollmentToken"), "no extension, no force-install");
+            Check(noExt.Lists["ExtensionInstallForcelist"].SequenceEqual(new[] { PolicyGuard.StoreBlockers["Chrome"] }) && !noExt.Values.ContainsKey("CloudManagementEnrollmentToken"), "no own extension: only the store blocker");
 
             // Policies written, rewritten without the extension, and removed (scratch key under HKCU)
             const string testKey = @"Software\ShieldHeroPCSelfTest";
@@ -134,16 +150,18 @@ namespace ShieldHeroPC
                 chrome.Key = testKey; noExt.Key = testKey;
                 Check(PolicyGuard.Apply(hkcu, chrome, false) > 0 && PolicyGuard.Apply(hkcu, chrome, true) == 0, "policies applied once");
                 using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
-                    Check(k != null && Convert.ToString(k.GetValue("1")).StartsWith("abcdefghijklmnop"), "forcelist written");
+                    Check(k != null && Convert.ToString(k.GetValue("1")) == PolicyGuard.StoreBlockers["Chrome"] && Convert.ToString(k.GetValue("2")).StartsWith("abcdefghijklmnop"), "forcelist written");
                 Check(PolicyGuard.Apply(hkcu, noExt, false) > 0, "dropping the extension changes policies");
                 using (var k = hkcu.OpenSubKey(testKey))
-                    Check(k.OpenSubKey("ExtensionInstallForcelist") == null && k.GetValue("CloudManagementEnrollmentToken") == null, "stale extension policies removed");
+                    using (var fl = k.OpenSubKey("ExtensionInstallForcelist"))
+                        Check(fl != null && fl.ValueCount == 1 && k.GetValue("CloudManagementEnrollmentToken") == null, "stale extension policies removed, store blocker kept");
                 // Another blocker's force-installed extension is kept when we add, re-apply and remove ours.
-                const string other = "fiecjgpoilkhmoieaboolkfmgbnhlhop;https://clients2.google.com/service/update2/crx";
+                const string other = "ipdgekalafnmgejbgapendbhdidjgdeg;https://clients2.google.com/service/update2/crx";   // another program's (Sieve)
+                using (var k = hkcu.OpenSubKey(testKey, true)) k.DeleteSubKeyTree("ExtensionInstallForcelist", false);
                 using (var k = hkcu.CreateSubKey(testKey + @"\ExtensionInstallForcelist")) k.SetValue("1", other);
                 PolicyGuard.Apply(hkcu, chrome, false);
                 using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
-                    Check(Convert.ToString(k.GetValue("1")) == other && Convert.ToString(k.GetValue("2")).StartsWith("abcdefghijklmnop"), "shared forcelist keeps the other entry and adds ours");
+                    Check(Convert.ToString(k.GetValue("1")) == other && Convert.ToString(k.GetValue("2")) == PolicyGuard.StoreBlockers["Chrome"] && Convert.ToString(k.GetValue("3")).StartsWith("abcdefghijklmnop"), "shared forcelist keeps the other entry and adds ours");
                 Check(PolicyGuard.Apply(hkcu, chrome, true) == 0, "shared forcelist is stable");
                 PolicyGuard.Remove(hkcu, chrome, false);
                 using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
@@ -157,6 +175,7 @@ namespace ShieldHeroPC
             // Extension packing and the Windows process / signature helpers
             Crx.SelfTest(Check);
             WinProc.SelfTest(Check);
+            ProfileCheck.SelfTest(Check);
 
             // Firewall ranges must exclude exactly the family resolvers
             Check(FirewallGuard.NotFamily.Contains("-1.1.1.2,1.1.1.4-") && FirewallGuard.NotFamily.Contains("-1.0.0.2,1.0.0.4-"), "range skips the v4 family resolvers");

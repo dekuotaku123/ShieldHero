@@ -134,7 +134,8 @@
 
   <h2>Browser extension</h2>
   <div class="card">
-    <div class="toggle"><div><b>ShieldHero extension</b><div class="sub" id="extSub">Blocks your sites and adult words in pages. Load it once in each browser you use: open its extensions page, turn on Developer mode, click Load unpacked and pick the folder below. If it is removed or turned off, that browser is closed.</div><div style="margin-top:8px"><code id="extFolder" style="font:600 12.5px Consolas,monospace;background:var(--yellow);border:2px solid var(--ink);border-radius:8px;padding:3px 8px;user-select:all">–</code></div></div><span class="chip" id="extChip">–</span></div>
+    <div class="toggle"><div><b>Install a store blocker automatically</b><div class="sub">Adds BlockNSFW from the Chrome Web Store or Edge Add-ons to Brave, Chrome and Edge by policy: no setup, and it can't be removed or switched off.</div></div><button class="switch" id="sw_storeBlocker"></button></div>
+    <div class="toggle"><div><b>ShieldHero extension (optional extra)</b><div class="sub" id="extSub">Adds your own sites and adult words in page text. Load it once per browser: extensions page → Developer mode → Load unpacked → the folder below.</div><div style="margin-top:8px"><code id="extFolder" style="font:600 12.5px Consolas,monospace;background:var(--yellow);border:2px solid var(--ink);border-radius:8px;padding:3px 8px;user-select:all">–</code></div></div><span class="chip" id="extChip">–</span></div>
     <div class="toggle"><div><b>Chrome Enterprise Core</b><div class="sub">Chrome only accepts our extension once it belongs to an organization. Create a free account at chromeenterprise.google, copy the enrollment token and paste it here.</div></div>
       <div style="display:flex;gap:6px;align-items:center"><span class="chip" id="enrollChip">–</span><input id="enrollToken" placeholder="Enrollment token" style="width:170px"><button class="b-soft" id="enrollBtn">Save</button></div></div>
     <div id="requireRows"></div>
@@ -154,9 +155,12 @@
 <div class="modal" id="modal">
   <div class="sheet">
     <h3 style="font-size:24px" id="mTitle">Type to continue</h3>
-    <div class="sub">Type the text below exactly (copy and paste are off). Take a breath while you do.</div>
-    <div class="copy" id="mText"></div>
-    <textarea id="mInput" spellcheck="false" autocomplete="off"></textarea>
+    <div class="sub" id="mSub">Type the text below exactly. Copy, paste and drag are off, and answers faster than typing are refused.</div>
+    <div class="copy" style="padding:0;overflow:auto;max-height:42vh"><img id="mImg" alt="Text to type" draggable="false" style="display:block;width:100%;height:auto;pointer-events:none"></div>
+    <textarea id="mInput" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+    <div class="row" style="justify-content:space-between;margin-top:8px;font-weight:700;font-size:13px">
+      <span id="mCount">0 words</span><span id="mTimer"></span>
+    </div>
     <div class="err" id="mErr"></div>
     <div class="row" style="justify-content:flex-end;margin-top:8px">
       <button class="b-line" id="mCancel">Cancel</button>
@@ -195,7 +199,8 @@ function render(s) {
   acts.innerHTML = '';
   if (s.active) {
     [15, 30, 60].forEach(m => acts.appendChild(btn('Pause ' + m + 'm', 'b-soft', () => challenge('Pause for ' + m + ' minutes', 'pause', { minutes: m }))));
-    acts.appendChild(btn('Turn off', 'b-ink', () => challenge('Turn protection off', 'off', {})));
+    const trial = s.trialUntil && s.now < s.trialUntil;
+    acts.appendChild(btn('Turn off', 'b-ink', () => challenge(trial ? 'Turn protection off (trial day: short text)' : 'Turn protection off: type ' + s.offWords + ' words', 'off', {})));
   } else {
     acts.appendChild(btn(paused ? 'Resume now' : 'Turn on', 'b-ink', () => act(paused ? 'resume' : 'on', {})));
   }
@@ -205,7 +210,7 @@ function render(s) {
   $('adapters').innerHTML = s.adapters.map(a => esc(a.name) + ': ' + esc(a.dns || '–')).join('<br>');
   $('builtIn').textContent = s.builtInCount;
   $('customCount').textContent = s.custom.length;
-  for (const k of ['lockDns', 'blockOtherBrowsers']) $('sw_' + k).classList.toggle('on', !!s[k]);
+  for (const k of ['lockDns', 'blockOtherBrowsers', 'storeBlocker']) $('sw_' + k).classList.toggle('on', !!s[k]);
   $('lines').value = String(s.challengeLines);
   $('sites').innerHTML = s.custom.length ? '' : '<div class="sub" style="padding:8px 4px">No sites yet. The built-in list and the family filter already cover the big ones.</div>';
   s.custom.forEach((d, i) => {
@@ -218,7 +223,7 @@ function render(s) {
   $('events').textContent = s.events.join('\n');
   const STATES = {
     extension: ['Allowed · extension running', 'var(--teal)'],
-    'needs-extension': ['Allowed only with the extension', 'var(--yellow)'],
+    'needs-extension': ['Allowed only with a blocker running', 'var(--yellow)'],
     allowed: ['Allowed', 'var(--teal)'],
     closed: ['Closed when it starts', 'var(--red)'],
   };
@@ -240,7 +245,7 @@ function render(s) {
     row.className = 'toggle';
     row.innerHTML = name === 'Firefox'
       ? `<div><b>Firefox: close it</b><div class="sub">Firefox only runs extensions signed by Mozilla, so it cannot run ours yet. On: Firefox is closed about 90 s after it starts.</div></div>`
-      : `<div><b>${name}: close it unless the extension is running</b><div class="sub">${n ? 'Open now, with the extension running.' : 'Not open with the extension right now.'} With this on, ${name} is closed about 90 s after it starts unless the extension is loaded and turned on.</div></div>`;
+      : `<div><b>${name}: close it unless a blocker extension is running</b><div class="sub">${n ? 'Open now, with the ShieldHero extension checking in.' : ''} Closed about 90 s after it starts unless the store blocker is on in every open profile or the ShieldHero extension checks in. Started with extensions turned off: closed at once.</div></div>`;
     const sw = btn('', 'switch' + (on ? ' on' : ''), () => {
       if (!on) act('setting', { key: name, value: true });
       else challenge('Stop requiring the extension in ' + name, 'setting', { key: name, value: false });
@@ -261,30 +266,48 @@ async function act(action, body) {
 }
 
 let pending = null;
+let timerId = null;
 async function challenge(title, action, body) {
-  const c = await api('/api/challenge', {});
-  pending = { action, body, id: c.id };
+  const c = await api('/api/challenge', { action });
+  pending = { action, body, id: c.id, words: c.words, readyAt: Date.now() + c.minSeconds * 1000 };
   $('mTitle').textContent = title;
-  $('mText').textContent = c.text;
+  $('mImg').src = 'data:image/png;base64,' + c.image;
   $('mInput').value = ''; $('mErr').textContent = '';
+  updateCount();
+  clearInterval(timerId);
+  timerId = setInterval(updateTimer, 500); updateTimer();
   $('modal').classList.add('show');
   $('mInput').focus();
 }
-$('mInput').addEventListener('paste', e => e.preventDefault());
-$('mInput').addEventListener('drop', e => e.preventDefault());
-$('mCancel').onclick = () => { $('modal').classList.remove('show'); pending = null; refresh(); };
+function updateCount() {
+  if (!pending) return;
+  const n = $('mInput').value.trim() ? $('mInput').value.trim().split(/\s+/).length : 0;
+  $('mCount').textContent = n + ' of ' + pending.words + ' words';
+}
+function updateTimer() {
+  if (!pending) return;
+  const left = Math.ceil((pending.readyAt - Date.now()) / 1000);
+  $('mOk').disabled = left > 0;
+  $('mTimer').textContent = left > 0 ? 'Confirm unlocks in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : '';
+}
+for (const ev of ['paste', 'drop', 'contextmenu']) $('mInput').addEventListener(ev, e => e.preventDefault());
+$('mInput').addEventListener('input', updateCount);
+$('mInput').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && ['v', 'V'].includes(e.key)) e.preventDefault(); });
+$('mImg').addEventListener('contextmenu', e => e.preventDefault());
+$('mCancel').onclick = () => { $('modal').classList.remove('show'); pending = null; clearInterval(timerId); refresh(); };
 $('mOk').onclick = async () => {
   if (!pending) return;
   try {
     await act(pending.action, Object.assign({}, pending.body, { id: pending.id, answer: $('mInput').value }));
-    $('modal').classList.remove('show'); pending = null;
+    $('modal').classList.remove('show'); pending = null; clearInterval(timerId);
   } catch (e) { $('mErr').textContent = e.message; }
 };
 
-for (const k of ['lockDns', 'blockOtherBrowsers']) {
+const SWITCH_NAMES = { lockDns: 'Lock DNS', blockOtherBrowsers: 'Close other browsers', storeBlocker: 'Install a store blocker' };
+for (const k of ['lockDns', 'blockOtherBrowsers', 'storeBlocker']) {
   $('sw_' + k).onclick = () => {
     const on = !state[k];
-    if (on) act('setting', { key: k, value: true }); else challenge('Turn off "' + (k === 'lockDns' ? 'Lock DNS' : 'Close other browsers') + '"', 'setting', { key: k, value: false });
+    if (on) act('setting', { key: k, value: true }); else challenge('Turn off "' + SWITCH_NAMES[k] + '"', 'setting', { key: k, value: false });
   };
 }
 $('lines').onchange = () => {

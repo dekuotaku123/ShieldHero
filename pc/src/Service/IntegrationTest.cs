@@ -37,6 +37,7 @@ namespace ShieldHeroPC
             Browsers(testDir);
             Pause();
             Server();
+            LockFolders(testDir);
             Console.WriteLine(passed + " passed, " + failed + " failed");
             return failed == 0 ? 0 : 1;
         }
@@ -84,7 +85,7 @@ namespace ShieldHeroPC
             Check(Equals(get(@"Mozilla\Firefox", "DisablePrivateBrowsing"), 1) && Equals(get(@"Mozilla\Firefox\DNSOverHTTPS", "Locked"), 1) && Equals(get(@"Mozilla\Firefox\DNSOverHTTPS", "Enabled"), 0), "policies: Firefox private browsing + DoH locked off");
             Check(Equals(get(@"Google\Chrome\URLBlocklist", "1"), "my-test-site.com"), "policies: Chrome URL block list");
             Check(Equals(get(@"Mozilla\Firefox\WebsiteFilter\Block", "2"), "*://*.my-test-site.com/*"), "policies: Firefox website filter");
-            Check(Convert.ToString(get(@"Google\Chrome\ExtensionInstallForcelist", "1")).StartsWith("abcdefghijklmnopabcdefghijklmnop;http://127.0.0.1:"), "policies: extension force-installed");
+            Check(Equals(get(@"Google\Chrome\ExtensionInstallForcelist", "1"), PolicyGuard.StoreBlockers["Chrome"]) && Convert.ToString(get(@"Google\Chrome\ExtensionInstallForcelist", "2")).StartsWith("abcdefghijklmnopabcdefghijklmnop;http://127.0.0.1:"), "policies: store blocker and extension force-installed");
 
             var report = new List<string>();
             guard.Enforce(true, new List<string> { "my-test-site.com" }, "abcdefghijklmnopabcdefghijklmnop", null, false, report);
@@ -171,7 +172,7 @@ namespace ShieldHeroPC
                     var badChild = WinProc.TcpOwnerPid(((IPEndPoint)badConn.Client.RemoteEndPoint).Port, port);
                     var report = new List<string>();
                     guard.CheckExtension(true, report);
-                    Check(report.Any(r => r.Contains("pid " + good.Id + "): extension running")) && report.Any(r => r.Contains("pid " + bad.Id + "): no extension, WOULD close")), "check-in: dry run reports both");
+                    Check(report.Any(r => r.Contains("pid " + good.Id + "): ShieldHero extension running")) && report.Any(r => r.Contains("pid " + bad.Id + "): WOULD close")), "check-in: dry run reports both");
                     Check(!bad.HasExited, "check-in: dry run closes nothing");
                     guard.CheckExtension(false, null);
                     Thread.Sleep(800);
@@ -238,6 +239,34 @@ namespace ShieldHeroPC
                 Check(call("GET", "/api/status", null).Item1 == 403, "server: control API still needs the token");
             }
             finally { server.Dispose(); shield.Dispose(); }
+        }
+
+        public static int RunLockTest()
+        {
+            var testDir = Environment.GetEnvironmentVariable("SHIELDHERO_TEST_DIR");
+            if (testDir == null) { Console.WriteLine("Set SHIELDHERO_TEST_DIR to a scratch folder."); return 3; }
+            LockFolders(testDir);
+            Console.WriteLine(passed + " passed, " + failed + " failed");
+            return failed == 0 ? 0 : 1;
+        }
+
+        /// <summary>Locking a folder must leave its files readable (they inherit the folder's permissions).</summary>
+        static void LockFolders(string testDir)
+        {
+            var dir = Path.Combine(testDir, "locked-folder");
+            if (Directory.Exists(dir)) { DnsGuard.Run("icacls.exe", "\"" + dir + "\" /reset /T /C /Q"); Directory.Delete(dir, true); }
+            Directory.CreateDirectory(Path.Combine(dir, "sub"));
+            File.WriteAllText(Path.Combine(dir, "a.txt"), "hello");
+            File.WriteAllText(Path.Combine(dir, "sub", "b.txt"), "world");
+            Lockdown.LockFolder(dir, true);
+            string a = null, b = null;
+            try { a = File.ReadAllText(Path.Combine(dir, "a.txt")); b = File.ReadAllText(Path.Combine(dir, "sub", "b.txt")); } catch { }
+            Check(a == "hello" && b == "world", "lockdown: files in a locked folder stay readable");
+            bool writable = true;
+            try { File.WriteAllText(Path.Combine(dir, "c.txt"), "x"); } catch { writable = false; }
+            Check(!writable, "lockdown: a normal user cannot add files to a locked folder");
+            DnsGuard.Run("icacls.exe", "\"" + dir + "\" /reset /T /C /Q");
+            try { Directory.Delete(dir, true); } catch { }
         }
 
         static void Pause()

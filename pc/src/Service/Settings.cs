@@ -23,6 +23,10 @@ namespace ShieldHeroPC
         public string ChromeEnrollToken { get; set; }
         /// <summary>Browsers ("Chrome", "Brave", "Edge") that are closed unless our extension checks in.</summary>
         public List<string> RequireExtension { get; set; }
+        /// <summary>Unix ms of the first start. For a day after it, turning off needs only the short challenge.</summary>
+        public long InstalledAt { get; set; }
+        /// <summary>Force-install a free adult-content blocker from the browsers' own stores (works without our extension).</summary>
+        public bool StoreBlocker { get; set; }
 
         public Settings()
         {
@@ -33,6 +37,7 @@ namespace ShieldHeroPC
             CustomBlocked = new List<string>();
             SafeIps = new Dictionary<string, List<string>>();
             RequireExtension = new List<string>();
+            StoreBlocker = true;
         }
 
         public bool Active(long now) { return Enabled && now >= PausedUntil; }

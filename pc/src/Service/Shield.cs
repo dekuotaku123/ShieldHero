@@ -40,6 +40,13 @@ namespace ShieldHeroPC
         public void Start()
         {
             Log.Write("ShieldHero PC started (" + BuiltIn.Count + " built-in sites)");
+            if (settings.InstalledAt == 0 && !Simulate)
+            {
+                // First run: the trial day starts now (turning off needs only the short challenge until it ends).
+                var s = Store.Load();
+                s.InstalledAt = Now;
+                try { Store.Save(s); settings = s; } catch { }
+            }
             if (!Simulate) Browsers.Start();
             NetworkChange.NetworkAddressChanged += (s, e) => Kick(2000);
             NetworkChange.NetworkAvailabilityChanged += (s, e) => Kick(2000);
@@ -69,13 +76,23 @@ namespace ShieldHeroPC
                 dns.Enforce(active && s.LockDns, dryRun, report);
                 bool extReady = dryRun ? Ext.Id != null : Ext.Prepare();   // a dry run writes nothing, not even the key
                 if (report != null) report.Add("Browser extension: " + (extReady ? "ready, id " + Ext.Id : (Ext.Error != null ? "not available (" + Ext.Error + ")" : "not packed yet (the service packs it when it runs)")));
-                policies.Enforce(active, Blocked(s), extReady ? Ext.Id : null, s.ChromeEnrollToken, dryRun, report);
+                policies.Enforce(active, Blocked(s), extReady ? Ext.Id : null, s.ChromeEnrollToken, dryRun, report, s.StoreBlocker);
                 hosts.Enforce(active, s, dryRun, report);
                 // Firewall checks spawn COM calls; every 2 minutes is plenty unless the state changed.
                 if (changed || dryRun || tickCount % 8 == 0) firewall.Enforce(active && s.LockDns, dryRun, report);
 
                 Browsers.Active = active && s.BlockOtherBrowsers;
-                Browsers.SetRequire(extReady ? s.RequireExtension : new List<string>());
+                // Which extensions count in a browser's profiles: the store blocker (when on) and our own extension.
+                var profileIds = new Dictionary<string, string[]>();
+                foreach (var b in new[] { "Chrome", "Brave", "Edge" })
+                {
+                    var ids = new List<string>();
+                    if (s.StoreBlocker && PolicyGuard.StoreBlockerId(b) != null) ids.Add(PolicyGuard.StoreBlockerId(b));
+                    if (extReady) ids.Add(Ext.Id);
+                    profileIds[b] = ids.ToArray();
+                }
+                Browsers.ProfileIds = profileIds;
+                Browsers.SetRequire(s.RequireExtension);
                 if (changed && active && !dryRun) Browsers.ResetGrace();   // the extension is being reinstalled
                 if (dryRun || (changed && Browsers.Active)) Browsers.Sweep(dryRun, report);
                 if (dryRun) Browsers.CheckExtension(true, report);
@@ -104,9 +121,10 @@ namespace ShieldHeroPC
             return new Dictionary<string, object>
             {
                 { "enabled", s.Enabled }, { "pausedUntil", s.PausedUntil }, { "now", now }, { "active", s.Active(now) },
-                { "lockDns", s.LockDns }, { "blockOtherBrowsers", s.BlockOtherBrowsers },
+                { "lockDns", s.LockDns }, { "blockOtherBrowsers", s.BlockOtherBrowsers }, { "storeBlocker", s.StoreBlocker },
                 { "custom", s.CustomBlocked }, { "builtInCount", BuiltIn.Count }, { "adapters", adapters },
                 { "events", Log.Recent(40) }, { "challengeLines", s.ChallengeLines },
+                { "trialUntil", s.InstalledAt > 0 ? s.InstalledAt + TrialMs : 0 }, { "offWords", OffWords },
                 { "extId", Ext.Id }, { "extError", Ext.Error }, { "extFolder", ExtGuard.UnpackedDir }, { "requireExtension", s.RequireExtension },
                 { "chromeEnrolled", !string.IsNullOrEmpty(s.ChromeEnrollToken) }, { "checkedIn", Browsers.CheckedIn() }, { "browsers", Browsers.Inventory() },
             };
@@ -124,20 +142,39 @@ namespace ShieldHeroPC
             };
         }
 
-        public Dictionary<string, object> NewChallenge()
+        /// <summary>Words to type to turn protection off (after the first day).</summary>
+        public const int OffWords = 250;
+        public const long TrialMs = 24 * 3600 * 1000L;
+
+        /// <summary>During the first day after install, turning off needs only the short challenge (a way back if something breaks).</summary>
+        public bool InTrial(long now) { var s = settings; return s.InstalledAt > 0 && now < s.InstalledAt + TrialMs; }
+
+        string challengeAction;
+
+        /// <summary>A challenge for one action: 250 words to turn off (after the trial day), the short one otherwise.</summary>
+        public Dictionary<string, object> NewChallenge(string action)
         {
-            lock (gate) challenge = Challenge.Create(settings.ChallengeLines, Now);
-            return new Dictionary<string, object> { { "id", challenge.Id }, { "text", challenge.Text } };
+            var now = Now;
+            Challenge c = action == "off" && !InTrial(now) ? Challenge.CreateWords(OffWords, now) : Challenge.Create(settings.ChallengeLines, now);
+            lock (gate) { challenge = c; challengeAction = action; }
+            return new Dictionary<string, object>
+            {
+                { "id", c.Id }, { "image", Convert.ToBase64String(c.RenderPng()) }, { "words", c.WordCount },
+                { "minSeconds", c.MinMs / 1000 }, { "expiresAt", c.ExpiresAt },
+            };
         }
 
-        bool Passed(string id, string answer)
+        /// <summary>Null when the typed answer is accepted for this action (single use), otherwise why not.</summary>
+        string Passed(string id, string answer, string action)
         {
             lock (gate)
             {
                 var c = challenge;
-                if (c == null || !c.Accepts(id, answer, Now)) return false;
+                if (c == null || challengeAction != action) return "Start the challenge again.";
+                var err = c.Check(id, answer, Now);
+                if (err != null) return err;
                 challenge = null;   // single use
-                return true;
+                return null;
             }
         }
 
@@ -159,7 +196,7 @@ namespace ShieldHeroPC
             Func<string, string> str = k => body != null && body.ContainsKey(k) && body[k] != null ? Convert.ToString(body[k]) : null;
             bool weakening = action == "pause" || action == "off" || action == "remove" ||
                              (action == "setting" && str("value") == "False") || (action == "enroll" && string.IsNullOrWhiteSpace(str("token"))) || (action == "lines" && Convert.ToInt32(str("value") ?? "5") < settings.ChallengeLines);
-            if (weakening && !Passed(str("id"), str("answer"))) return "The typed text does not match. Try again.";
+            if (weakening) { var why = Passed(str("id"), str("answer"), action); if (why != null) return why; }
             var s = Store.Load();
             switch (action)
             {
@@ -200,6 +237,7 @@ namespace ShieldHeroPC
                     bool v = str("value") == "True";
                     if (str("key") == "lockDns") s.LockDns = v;
                     else if (str("key") == "blockOtherBrowsers") s.BlockOtherBrowsers = v;
+                    else if (str("key") == "storeBlocker") s.StoreBlocker = v;
                     else if (RequirableBrowsers.Contains(str("key") ?? ""))
                     {
                         s.RequireExtension.Remove(str("key"));

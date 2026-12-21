@@ -132,6 +132,9 @@ namespace ShieldHeroPC
                     using (var c = new System.Net.Sockets.TcpClient("127.0.0.1", int.Parse(args[1]))) System.Threading.Thread.Sleep(60000);
                     return 0;
                 }
+                case "--lock-test":
+                    // Only the folder-locking check (safe while the real service runs).
+                    return IntegrationTest.RunLockTest();
                 case "--integration":
                     return IntegrationTest.Run();
                 case "--self-test":

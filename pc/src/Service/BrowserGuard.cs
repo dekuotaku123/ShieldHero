@@ -244,6 +244,8 @@ namespace ShieldHeroPC
         public long GraceMs = 90000;    // a starting browser gets this long to load our extension
         public long StaleMs = 150000;   // the extension checks in every 30 s; silence this long means it is gone
         public const int CheckMs = 5000;
+        /// <summary>Extension ids that count in a browser's profiles (the store blocker; our own extension), per browser.</summary>
+        public volatile Dictionary<string, string[]> ProfileIds = new Dictionary<string, string[]>();
         /// <summary>Browsers ("Chrome", "Brave", "Edge") whose main process must check in. Empty: rule off.</summary>
         public volatile HashSet<string> Require = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<int, long[]> hellos = new Dictionary<int, long[]>();   // main pid -> { start time, last check-in }
@@ -381,7 +383,7 @@ namespace ShieldHeroPC
             checker.Start();
             try
             {
-                watcher = new ManagementEventWatcher(new WqlEventQuery("SELECT ProcessID FROM Win32_ProcessStartTrace"));
+                watcher = new ManagementEventWatcher(new WqlEventQuery("SELECT * FROM Win32_ProcessStartTrace"));
                 watcher.EventArrived += (s, e) =>
                 {
                     if (!Active) return;
@@ -584,17 +586,49 @@ namespace ShieldHeroPC
                 alive.Add(pid);
                 long[] h;
                 lock (hellos) hellos.TryGetValue(pid, out h);
-                string state;
-                if (h != null && h[0] == start && now - h[1] < StaleMs) state = "extension running";
+                string state, why = "the blocker extension was not running in it";
+                var flag = ProfileCheck.ExtensionsOffFlag(cmd);
+                if (flag != null) { state = null; why = "it was started with " + flag; }   // no grace for this
+                else if (h != null && h[0] == start && now - h[1] < StaleMs) state = "ShieldHero extension running";
+                else if (StoreBlockerOk(name, pid, cmd, out why)) state = "blocker extension installed and on";
                 else if (Math.Min(now - FileTimeToUnixMs(start), now - startedRule) < GraceMs) state = "starting, waiting for the extension";
                 else state = null;
-                if (report != null) report.Add(name + " (pid " + pid + "): " + (state ?? (dryRun ? "no extension, WOULD close" : "no extension, closing")));
+                if (report != null) report.Add(name + " (pid " + pid + "): " + (state ?? ((dryRun ? "WOULD close: " : "closing: ") + why)));
                 if (state != null || dryRun) continue;
                 KillTree(pid, path, parents);
-                Log.Write("Closed " + name + ": the ShieldHero extension was not running in it");
+                Log.Write("Closed " + name + ": " + why);
             }
             lock (hellos)
                 foreach (var k in hellos.Keys.Where(k => !alive.Contains(k)).ToList()) hellos.Remove(k);
+        }
+
+        /// <summary>
+        /// True when every profile this browser has open has one of <see cref="ProfileIds"/> installed and switched on.
+        /// A profile is "open" when the browser holds its History database (it always does while the profile is loaded).
+        /// </summary>
+        bool StoreBlockerOk(string name, int pid, string cmd, out string why)
+        {
+            why = "the blocker extension was not running in it";
+            string[] ids;
+            if (!ProfileIds.TryGetValue(name, out ids) || ids.Length == 0) return false;
+            var dir = ProfileCheck.UserDataDir(name, cmd, ProfileCheck.OwnerLocalAppData(pid));
+            if (dir == null || !Directory.Exists(dir)) return false;
+            var open = ProfileCheck.Check(dir, ids, DateTime.MinValue).Where(p => ProfileOpen(Path.Combine(dir, p.Profile))).ToList();
+            if (open.Count == 0) return false;   // nothing loaded yet: the grace period decides
+            var bad = open.FirstOrDefault(p => !p.Present || !p.Enabled);
+            if (bad == null) return true;
+            why = "the blocker extension is " + (bad.Present ? "switched off" : "missing") + " in profile \"" + bad.Profile + "\"";
+            return false;
+        }
+
+        /// <summary>Whether a browser has this profile loaded: its History database cannot be opened exclusively.</summary>
+        public static bool ProfileOpen(string profileDir)
+        {
+            var db = Path.Combine(profileDir, "History");
+            if (!File.Exists(db)) return false;
+            try { using (new FileStream(db, FileMode.Open, FileAccess.Read, FileShare.None)) return false; }
+            catch (IOException) { return true; }        // sharing violation: in use
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         /// <summary>Number of running browser instances (main processes) with a recent check-in, per browser name.</summary>
