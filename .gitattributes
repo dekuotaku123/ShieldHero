@@ -3,3 +3,5 @@ gradlew text eol=lf
 *.apk binary
 *.jar binary
 *.png binary
+linux/** text eol=lf
+linux/data/** text eol=lf
