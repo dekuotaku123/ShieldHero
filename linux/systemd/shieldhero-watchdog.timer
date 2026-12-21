@@ -1,10 +1,10 @@
 [Unit]
-Description=Check every minute that ShieldHero Linux is running
+Description=Check every 30 seconds that ShieldHero Linux is running
 
 [Timer]
-OnBootSec=30
-OnUnitActiveSec=60
-AccuracySec=10
+OnBootSec=20
+OnUnitActiveSec=30
+AccuracySec=5
 
 [Install]
 WantedBy=timers.target

@@ -14,6 +14,7 @@ Runs as a root systemd service and keeps these protections on:
 Only the Python 3 standard library is used. Commands:
   shieldhero daemon | open | status | dry-run | cleanup
 """
+import errno
 import hashlib
 import http.server
 import json
@@ -34,10 +35,12 @@ from datetime import datetime
 VERSION = "1.0.0"
 PORT = 47613
 INSTALL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.environ.get("SHIELDHERO_DATA", "/var/lib/shieldhero")
+DEFAULT_DATA_DIR = "/var/lib/shieldhero"
+DATA_DIR = os.environ.get("SHIELDHERO_DATA", DEFAULT_DATA_DIR)
 HOSTS_PATH = os.environ.get("SHIELDHERO_HOSTS", "/etc/hosts")
 # Prefix for every /etc policy path, so tests can write into a scratch folder.
 POLICY_ROOT = os.environ.get("SHIELDHERO_POLICY_ROOT", "")
+NSS_PATH = os.environ.get("SHIELDHERO_NSSWITCH", "/etc/nsswitch.conf")
 TICK_SECONDS = 15
 SERVICE = "shieldhero.service"
 
@@ -51,7 +54,9 @@ PUBLIC_RESOLVERS_V4 = [
     "76.76.2.2", "76.76.10.2", "185.228.168.9", "185.228.169.9", "45.90.28.0", "45.90.30.0",
     "8.26.56.26", "8.20.247.20", "64.6.64.6", "64.6.65.6", "4.2.2.1", "4.2.2.2", "77.88.8.8",
     "77.88.8.1", "223.5.5.5", "223.6.6.6", "119.29.29.29", "180.76.76.76", "156.154.70.1",
-    "156.154.71.1", "84.200.69.80", "84.200.70.40", "195.46.39.39", "195.46.39.40",
+    "156.154.71.1", "84.200.69.80", "84.200.70.40", "195.46.39.39", "195.46.39.40", "162.159.36.1", "162.159.46.1",
+    "185.222.222.222", "45.11.45.11", "193.110.81.0", "185.253.5.0", "194.242.2.2", "194.242.2.3",
+    "194.242.2.4", "9.9.9.11", "149.112.112.11", "76.223.122.150", "76.76.19.19", "176.103.130.130",
 ]
 PUBLIC_RESOLVERS_V6 = [
     "2001:4860:4860::8888", "2001:4860:4860::8844", "2606:4700:4700::1111", "2606:4700:4700::1001",
@@ -69,6 +74,15 @@ DOH_HOSTS = [
     "freedns.controld.com", "dns.controld.com", "doh.mullvad.net", "dns.mullvad.net",
     "base.dns.mullvad.net", "adblock.dns.mullvad.net", "doh.dns.sb", "dns.alidns.com", "doh.pub",
     "dns.twnic.tw", "doh.libredns.gr", "dns0.eu", "zero.dns0.eu", "open.dns0.eu",
+    "dns.cloudflare.com", "family.cloudflare-dns.com", "doh.ffmuc.net", "dns.digitale-gesellschaft.ch",
+    "doh.applied-privacy.net", "dns.switch.ch", "odvr.nic.cz", "dns.njal.la", "doh.360.cn",
+    "dns.rabbitdns.org", "dns.brahma.world", "doh.tiar.app", "puredns.org", "doh.xfinity.com",
+    "anycast.dns.nextdns.io", "doh.familyshield.opendns.com",
+    "dns.decloudus.com", "doh.post-quantum.dns.sb", "max.rethinkdns.com", "sky.rethinkdns.com",
+    "basic.rethinkdns.com", "dns.mullvad.net", "all.dns.mullvad.net", "dns.bebasid.com",
+    "doh.opendns.com", "dns.surfsharkdns.com", "dns.yandex.ru", "common.dot.dns.yandex.net",
+    "cloudflare-gateway.com", "dns.comss.one", "router.comss.one", "dns.malw.link",
+    "1.1.1.1.cloudflare-dns.com", "dns64.dns.google", "8888.google",
 ]
 
 SAFE_MAP = {
@@ -115,7 +129,8 @@ class Settings:
         self.challengeLines = max(5, int(self.challengeLines))
 
     def active(self, now):
-        return bool(self.enabled) and now >= self.pausedUntil
+        # A pause is at most 120 minutes; if it seems longer the clock was moved back.
+        return bool(self.enabled) and (now >= self.pausedUntil or self.pausedUntil - now > 121 * 60000)
 
     def to_dict(self):
         return {k: getattr(self, k) for k in self.FIELDS}
@@ -138,10 +153,65 @@ def load_settings():
 
 def save_settings(s):
     os.makedirs(DATA_DIR, exist_ok=True)
+    real = DATA_DIR == DEFAULT_DATA_DIR
     tmp = settings_path() + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(s.to_dict(), f)
+    if real:
+        set_immutable(settings_path(), False)
     os.replace(tmp, settings_path())
+    if real and s.enabled:
+        set_immutable(settings_path(), True)   # while on, a plain edit of the file fails
+
+
+def last_state_event():
+    """'off' if the last on/off event in the log is a challenge-passed turn-off, else 'on' or None."""
+    try:
+        with open(os.path.join(DATA_DIR, "events.log"), encoding="utf-8") as f:
+            for line in reversed(f.readlines()):
+                if "Turned off with the challenge" in line:
+                    return "off"
+                if "Protection is ON" in line or "Turned on from the control page" in line:
+                    return "on"
+    except OSError:
+        pass
+    return None
+
+
+def set_immutable(path, on):
+    if os.geteuid() == 0 and shutil.which("chattr") and os.path.lexists(path) and not os.path.islink(path):
+        run(["chattr", "+i" if on else "-i", path])
+
+
+def unmount_over(path):
+    """Removes anything bind-mounted over one of our files, so we read and repair the real one."""
+    for _ in range(5):
+        try:
+            with open("/proc/self/mountinfo", encoding="utf-8") as f:
+                mounted = any(line.split()[4] == path for line in f if len(line.split()) > 4)
+        except OSError:
+            return
+        if not mounted:
+            return
+        run(["umount", "-l", path])
+        log("Something was mounted over %s; removed it" % path)
+
+
+def replace_file(tmp, path):
+    """os.replace that undoes the usual tricks: an immutable target or something mounted over it."""
+    try:
+        os.replace(tmp, path)
+        return
+    except OSError as e:
+        if e.errno in (errno.EPERM, errno.EACCES):
+            run(["chattr", "-i", path])
+            log("%s had been made immutable; unlocked it to repair it" % path)
+        elif e.errno == errno.EBUSY:
+            run(["umount", "-l", path])
+            log("Something was mounted over %s; removed it" % path)
+        else:
+            raise
+    os.replace(tmp, path)
 
 
 _log_lock = threading.Lock()
@@ -240,12 +310,20 @@ class DnsGuard:
 		meta l4proto {{ tcp, udp }} th dport 853 reject
 		ip daddr @resolvers4 reject
 		ip6 daddr @resolvers6 reject
+		meta l4proto {{ tcp, udp }} th dport 53 ip daddr != @family4 ip daddr != 127.0.0.0/8 reject
+		meta l4proto {{ tcp, udp }} th dport 53 ip6 daddr != @family6 ip6 daddr != ::1 reject
+		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip daddr != @family4 ip daddr != 127.0.0.0/8 reject
+		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip6 daddr != @family6 ip6 daddr != ::1 reject
 	}}
 	chain block_forward {{
 		type filter hook forward priority 0; policy accept;
 		meta l4proto {{ tcp, udp }} th dport 853 reject
 		ip daddr @resolvers4 reject
 		ip6 daddr @resolvers6 reject
+		meta l4proto {{ tcp, udp }} th dport 53 ip daddr != @family4 reject
+		meta l4proto {{ tcp, udp }} th dport 53 ip6 daddr != @family6 reject
+		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip daddr != @family4 reject
+		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip6 daddr != @family6 reject
 	}}
 }}
 """
@@ -260,7 +338,8 @@ class DnsGuard:
         code, out = run(["nft", "list", "table", "inet", self.TABLE])
         if code != 0:
             return False
-        return out.count("dnat ip") >= 2 and out.count("dnat ip6") >= 2 and out.count("reject") >= 6
+        return out.count("dnat ip") >= 2 and out.count("dnat ip6") >= 2 and out.count("reject") >= 14 \
+            and out.count("ct original") >= 4
 
     def enforce(self, on, dry_run, report):
         if not shutil.which("nft"):
@@ -273,6 +352,8 @@ class DnsGuard:
                 script = f"table inet {self.TABLE}\ndelete table inet {self.TABLE}\n" + self.ruleset()
                 code, out = run(["nft", "-f", "-"], script)
                 log("DNS lock applied" if code == 0 else "DNS lock failed: " + out.strip())
+                if code == 0 and shutil.which("resolvectl"):
+                    run(["resolvectl", "flush-caches"])   # forget answers cached before the lock
         elif not on and run(["nft", "list", "table", "inet", self.TABLE])[0] == 0:
             report.append(("WOULD remove" if dry_run else "Removing") + " nftables DNS lock")
             if not dry_run:
@@ -343,6 +424,8 @@ class HostsGuard:
 
     def enforce(self, on, s, dry_run, report):
         try:
+            if not dry_run and os.geteuid() == 0:
+                unmount_over(HOSTS_PATH)
             try:
                 with open(HOSTS_PATH, encoding="utf-8") as f:
                     current = f.read()
@@ -356,15 +439,62 @@ class HostsGuard:
             tmp = HOSTS_PATH + ".shieldhero.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(wanted)
-            try:
-                st = os.stat(HOSTS_PATH)
-                os.chmod(tmp, st.st_mode & 0o7777)
-            except OSError:
-                os.chmod(tmp, 0o644)
-            os.replace(tmp, HOSTS_PATH)
+            os.chmod(tmp, 0o644)
+            replace_file(tmp, HOSTS_PATH)
             log("Hosts file blocklist applied" if on else "Hosts file blocklist removed")
         except OSError as e:
             report.append("Hosts: %s" % e)
+
+
+def fix_nss_hosts(text):
+    """Make sure name lookups read /etc/hosts first. Returns the fixed text, or None if it was fine."""
+    lines = (text or "").split("\n")
+    for i, line in enumerate(lines):
+        m = re.match(r"^\s*hosts\s*:(.*)$", line)
+        if not m:
+            continue
+        tokens = m.group(1).split("#")[0].split()
+        if tokens and tokens[0] == "files":
+            return None
+        rest, skip = [], False
+        for tok in tokens:
+            if skip and tok.startswith("["):
+                continue
+            skip = tok == "files"
+            if not skip:
+                rest.append(tok)
+        lines[i] = "hosts:          " + " ".join(["files"] + (rest or ["dns"]))
+        return "\n".join(lines)
+    return (text.rstrip("\n") + "\n" if text else "") + "hosts:          files dns\n"
+
+
+def enforce_nss(dry_run, report):
+    if not dry_run and os.geteuid() == 0:
+        unmount_over(NSS_PATH)
+    try:
+        with open(NSS_PATH, encoding="utf-8") as f:
+            current = f.read()
+    except FileNotFoundError:
+        current = ""
+    except OSError as e:
+        report.append("nsswitch: %s" % e)
+        return
+    fixed = fix_nss_hosts(current)
+    if fixed is None:
+        report.append("nsswitch: ok")
+        return
+    report.append("nsswitch: " + ("WOULD repair" if dry_run else "repaired") + " (hosts file must be read first)")
+    if dry_run:
+        return
+    try:
+        tmp = NSS_PATH + ".shieldhero.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(fixed)
+        os.chmod(tmp, 0o644)
+        replace_file(tmp, NSS_PATH)
+        log("Repaired %s so the hosts file is used" % NSS_PATH)
+    except OSError as e:
+        report.append("nsswitch: %s" % e)
 
 
 # ---- browser policies -------------------------------------------------------------------------
@@ -379,7 +509,7 @@ CHROMIUM_POLICY_DIRS = {
 FIREFOX_POLICY_FILES = ["/etc/firefox/policies/policies.json"]
 FIREFOX_INSTALL_DIRS = ["/usr/lib/firefox", "/usr/lib64/firefox", "/opt/firefox", "/usr/lib/firefox-esr"]
 POLICY_FILE = "shieldhero.json"
-FIREFOX_KEYS = ["DisablePrivateBrowsing", "BlockAboutConfig", "DNSOverHTTPS", "WebsiteFilter"]
+FIREFOX_KEYS = ["DisablePrivateBrowsing", "BlockAboutConfig", "DNSOverHTTPS", "WebsiteFilter", "Proxy"]
 
 
 def chromium_policy(name, blocked):
@@ -391,9 +521,12 @@ def chromium_policy(name, blocked):
         "DnsOverHttpsMode": "off",
         "BuiltInDnsClientEnabled": False,
         "URLBlocklist": list(blocked),
+        # Policy beats extensions: proxy/VPN extensions cannot route around DNS and the hosts file.
+        "ProxySettings": {"ProxyMode": "system"},
     }
     if name == "Brave":
         p["TorDisabled"] = True
+        p["BraveVPNDisabled"] = True
     if name == "Edge":
         p["ForceBingSafeSearch"] = 2
         p["InPrivateModeAvailability"] = 1
@@ -409,6 +542,7 @@ def firefox_policy(blocked):
         "BlockAboutConfig": True,
         "DNSOverHTTPS": {"Enabled": False, "Locked": True},
         "WebsiteFilter": {"Block": patterns},
+        "Proxy": {"Mode": "system", "Locked": True},
     }
 
 
@@ -424,6 +558,35 @@ class PolicyGuard:
                 files.append(rooted(os.path.join(d, "distribution", "policies.json")))
         return files
 
+    @staticmethod
+    def _strip_conflicts(folder, ours, report):
+        """Another JSON file in the managed folder could set the same policies differently."""
+        try:
+            names = [n for n in os.listdir(folder) if n.endswith(".json") and n != POLICY_FILE]
+        except OSError:
+            return
+        for n in names:
+            path = os.path.join(folder, n)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                if not isinstance(data, dict):
+                    continue
+                bad = [k for k in ours if k in data and data[k] != ours[k]]
+                if not bad:
+                    continue
+                for k in bad:
+                    del data[k]
+                tmp = path + ".shieldhero.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+                os.chmod(tmp, 0o644)
+                replace_file(tmp, path)
+                report.append("Policies: removed %s from %s" % (", ".join(bad), path))
+                log("Removed overriding policies %s from %s" % (", ".join(bad), path))
+            except (OSError, ValueError):
+                continue
+
     def enforce(self, on, blocked, dry_run, report):
         for name, d in CHROMIUM_POLICY_DIRS.items():
             path = os.path.join(rooted(d), POLICY_FILE)
@@ -433,18 +596,23 @@ class PolicyGuard:
                 if os.path.exists(path):
                     with open(path, encoding="utf-8") as f:
                         current = f.read()
-                if on and current != wanted:
-                    report.append("Policies %s: %s" % (name, "WOULD write" if dry_run else "written"))
+                if on:
+                    if current != wanted:
+                        report.append("Policies %s: %s" % (name, "WOULD write" if dry_run else "written"))
+                        if not dry_run:
+                            os.makedirs(os.path.dirname(path), exist_ok=True)
+                            write_file(path, wanted)
+                            log("Applied %s policies" % name)
+                    else:
+                        report.append("Policies %s: ok" % name)
                     if not dry_run:
-                        os.makedirs(os.path.dirname(path), exist_ok=True)
-                        write_file(path, wanted)
-                        log("Applied %s policies" % name)
-                elif not on and current is not None:
+                        self._strip_conflicts(rooted(d), json.loads(wanted), report)
+                elif current is not None:
                     report.append("Policies %s: %s" % (name, "WOULD remove" if dry_run else "removed"))
                     if not dry_run:
                         os.remove(path)
                 else:
-                    report.append("Policies %s: ok" % name)
+                    report.append("Policies %s: off" % name)
             except OSError as e:
                 report.append("Policies %s: %s" % (name, e))
         for path in self.firefox_files():
@@ -482,7 +650,7 @@ def write_file(path, text):
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
     os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 # ---- other browsers ---------------------------------------------------------------------------
@@ -504,7 +672,11 @@ KNOWN_OTHER = {"opera", "vivaldi-bin", "vivaldi", "librewolf", "waterfox", "floo
                "palemoon", "basilisk", "seamonkey", "thorium", "yandex_browser", "midori", "epiphany",
                "falkon", "konqueror", "firefox.real", "mullvadbrowser", "mullvadbrowser.real",
                "min", "qutebrowser", "nyxt", "surf", "badwolf", "luakit", "ungoogled-chromium",
-               "cromite", "supermium", "ladybird", "netsurf", "dillo", "otter-browser", "icecat"}
+               "cromite", "supermium", "ladybird", "netsurf", "dillo", "otter-browser", "icecat",
+               # tunnels and encrypted-DNS proxies that would carry lookups around the DNS lock
+               "tor", "obfs4proxy", "lyrebird", "snowflake-client", "webtunnel-client", "torbrowser-launcher",
+               "dnscrypt-proxy", "cloudflared", "warp-svc", "stubby", "dnsproxy", "doh-client",
+               "https_dns_proxy", "psiphon-tunnel-core", "psiphon", "i2pd", "lantern"}
 
 
 def classify(exe, root="/"):
@@ -585,7 +757,7 @@ class BrowserGuard:
             if kind == "unmanaged" and not dry_run and self.active:
                 try:
                     os.kill(int(pid), signal.SIGKILL)
-                    log("Closed unsupported browser: %s" % exe)
+                    log("Closed blocked program: %s" % exe)
                 except OSError:
                     pass
         for pid in list(self.seen):
@@ -604,13 +776,37 @@ class BrowserGuard:
 
 # ---- lockdown ---------------------------------------------------------------------------------
 
-UNLOCK_DROPIN = "/run/systemd/system/%s.d/shieldhero-unlocked.conf" % SERVICE
+LOCK_FILE = "10-shieldhero-lock.conf"
+UNITS = [SERVICE, "shieldhero-watchdog.timer", "shieldhero-watchdog.service"]
+REFUSE_STOP = [SERVICE, "shieldhero-watchdog.timer"]
+UNIT_DIR = "/etc/systemd/system"
+OLD_UNLOCK_DROPIN = "/run/systemd/system/%s.d/shieldhero-unlocked.conf" % SERVICE
+# Settings in a drop-in that could switch off or neuter our units.
+RISKY_KEYS = re.compile(r"^\s*(RefuseManual\w+|Exec\w+|Restart\w*|StartLimit\w*|Condition\w+|Assert\w+|Type|"
+                        r"Watchdog\w*|Environment\w*|User|Group|DynamicUser|Root\w+|Unit|On\w+Sec|OnCalendar|"
+                        r"Kill\w+|SuccessExitStatus|Bind\w*|\w*Paths|TemporaryFileSystem|Private\w+|Protect\w+|"
+                        r"Capability\w+|SystemCall\w+|NetworkNamespacePath|IPAddress\w+|Restrict\w+)\s*=",
+                        re.M | re.I)
 
 
 def lockdown(locked):
-    """While on: our files are immutable and systemd refuses a manual stop. Off: both relaxed."""
-    targets = [INSTALL_DIR, "/etc/systemd/system/shieldhero.service",
-               "/etc/systemd/system/shieldhero-watchdog.service", "/etc/systemd/system/shieldhero-watchdog.timer"]
+    """While on: our files and unit folders are immutable and systemd refuses a manual stop."""
+    for u in UNITS:
+        d = os.path.join(UNIT_DIR, u + ".d")
+        f = os.path.join(d, LOCK_FILE)
+        set_immutable(d, False)
+        set_immutable(f, False)
+        if locked:
+            os.makedirs(d, exist_ok=True)
+            if u in REFUSE_STOP:
+                with open(f, "w") as fh:
+                    fh.write("# Added by ShieldHero while protection is on.\n[Unit]\nRefuseManualStop=yes\n")
+        elif os.path.exists(f):
+            os.remove(f)
+    if os.path.exists(OLD_UNLOCK_DROPIN):
+        os.remove(OLD_UNLOCK_DROPIN)
+    run(["systemctl", "daemon-reload"])
+    targets = [INSTALL_DIR] + [os.path.join(UNIT_DIR, u) for u in UNITS]
     if shutil.which("chattr"):
         flag = "+i" if locked else "-i"
         for t in targets:
@@ -619,14 +815,95 @@ def lockdown(locked):
             elif os.path.exists(t):
                 run(["chattr", flag, t])
     if locked:
-        if os.path.exists(UNLOCK_DROPIN):
-            os.remove(UNLOCK_DROPIN)
-            run(["systemctl", "daemon-reload"])
-    else:
-        os.makedirs(os.path.dirname(UNLOCK_DROPIN), exist_ok=True)
-        with open(UNLOCK_DROPIN, "w") as f:
-            f.write("[Unit]\nRefuseManualStop=no\n")
+        for u in UNITS:   # an immutable folder means no new drop-ins can be added in /etc
+            d = os.path.join(UNIT_DIR, u + ".d")
+            set_immutable(os.path.join(d, LOCK_FILE), True)
+            set_immutable(d, True)
+
+
+def remove_forced(path):
+    set_immutable(path, False)
+    try:
+        os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
+def unit_info():
+    code, out = run(["systemctl", "show"] + UNITS + ["-p", "Id", "-p", "FragmentPath", "-p", "DropInPaths",
+                                                     "-p", "UnitFileState", "-p", "LoadState", "-p", "ActiveState"])
+    units, cur = {}, {}
+    for line in out.splitlines() + [""]:
+        if not line.strip():
+            if cur.get("Id"):
+                units[cur["Id"]] = cur
+            cur = {}
+            continue
+        k, _, v = line.partition("=")
+        cur[k] = v
+    return units
+
+
+def repair_units(report):
+    """Undo overrides of our systemd units (drop-ins, runtime masks, disabled units)."""
+    if not shutil.which("systemctl"):
+        return
+    ours = {os.path.join(UNIT_DIR, u + ".d", LOCK_FILE) for u in REFUSE_STOP}
+    fixed = []
+    if not all(os.path.exists(f) for f in ours):
+        lockdown(True)
+        fixed.append("restored the stop lock")
+    for u, info in unit_info().items():
+        expected = os.path.join(UNIT_DIR, u)
+        if info.get("UnitFileState") in ("masked", "masked-runtime") or info.get("LoadState") == "masked":
+            run(["systemctl", "unmask", u])
+            run(["systemctl", "unmask", "--runtime", u])
+            fixed.append("unmasked " + u)
+        frag = info.get("FragmentPath", "")
+        if frag and frag != expected and os.path.exists(expected) and \
+                (frag.startswith("/run/") or frag.startswith("/etc/")) and remove_forced(frag):
+            fixed.append("removed unit override " + frag)
+        for dp in info.get("DropInPaths", "").split():
+            if dp in ours:
+                continue
+            folder = os.path.basename(os.path.dirname(dp))
+            specific = folder.startswith("shieldhero")
+            try:
+                with open(dp, encoding="utf-8", errors="replace") as f:
+                    risky = bool(RISKY_KEYS.search(f.read()))
+            except OSError:
+                risky = False
+            if (specific or risky) and remove_forced(dp):
+                fixed.append("removed drop-in " + dp)
+    if fixed:
         run(["systemctl", "daemon-reload"])
+    info = unit_info()
+    for u in (SERVICE, "shieldhero-watchdog.timer"):
+        if info.get(u, {}).get("UnitFileState") not in ("enabled", None):
+            run(["systemctl", "enable", u])
+            fixed.append("re-enabled " + u)
+    if info.get("shieldhero-watchdog.timer", {}).get("ActiveState") not in ("active", None):
+        run(["systemctl", "start", "shieldhero-watchdog.timer"])
+        fixed.append("restarted the watchdog timer")
+    for f in fixed:
+        log("Tamper repair: " + f)
+    report.append("Units: " + (", ".join(fixed) if fixed else "ok"))
+
+
+def sd_notify(msg):
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        s.connect(addr)
+        s.sendall(msg.encode())
+        s.close()
+    except OSError:
+        pass
 
 
 # ---- engine -----------------------------------------------------------------------------------
@@ -659,6 +936,8 @@ class Shield:
         if not self.simulate:
             self.browsers.start()
         threading.Thread(target=self._loop, name="enforce", daemon=True).start()
+        if not self.simulate:
+            threading.Thread(target=self._integrity, name="integrity", daemon=True).start()
 
     def stop(self):
         self.stopped.set()
@@ -667,9 +946,32 @@ class Shield:
 
     def _loop(self):
         while not self.stopped.is_set():
-            self.tick(False, [])
+            try:
+                self.tick(False, [])
+            except Exception as e:   # keep enforcing whatever happens
+                log("Enforce error: %s" % e)
+            sd_notify("WATCHDOG=1")   # a frozen daemon (kill -STOP) is restarted by systemd
             self.wake.wait(TICK_SECONDS)
             self.wake.clear()
+
+    def _integrity(self):
+        """While on, the settings file can only change through the control page."""
+        while not self.stopped.wait(2):
+            with self.lock:
+                s = self.settings
+                if not s.enabled:
+                    continue
+                try:
+                    with open(settings_path(), encoding="utf-8") as f:
+                        on_disk = json.load(f)
+                except (OSError, ValueError):
+                    on_disk = None
+                if on_disk != s.to_dict():
+                    log("Settings file was changed outside ShieldHero; restored it")
+                    try:
+                        save_settings(s)
+                    except OSError as e:
+                        log("Could not restore settings: %s" % e)
 
     def tick(self, dry_run, report):
         dry_run = dry_run or self.simulate
@@ -691,6 +993,10 @@ class Shield:
             self.dns.enforce(active and s.lockDns, dry_run, report)
             self.policies.enforce(active, list(s.custom), dry_run, report)
             self.hosts.enforce(active, s, dry_run, report)
+            if active:
+                enforce_nss(dry_run, report)
+            if s.enabled and not dry_run:
+                repair_units(report)
             self.browsers.active = active and s.blockOtherBrowsers and not dry_run
             if dry_run:
                 self.browsers.sweep(True, report)
@@ -733,7 +1039,7 @@ class Shield:
         if weakening and not self._passed(body.get("id"), body.get("answer")):
             return "The typed text does not match. Try again."
         with self.lock:
-            s = load_settings()
+            s = Settings(**self.settings.to_dict())
             if action == "add":
                 d = clean_domain(body.get("domain"))
                 if d is None:
@@ -757,6 +1063,7 @@ class Shield:
                 log("Turned off with the challenge; ShieldHero can now be uninstalled")
             elif action == "on":
                 s.enabled, s.pausedUntil = True, 0
+                log("Turned on from the control page")
             elif action == "setting":
                 key = body.get("key")
                 if key not in ("lockDns", "blockOtherBrowsers"):
@@ -857,6 +1164,12 @@ def serve(shield):
 # ---- commands ---------------------------------------------------------------------------------
 
 def cmd_daemon(simulate=False, seconds=None):
+    if not simulate:
+        s = load_settings()
+        if not s.enabled and last_state_event() != "off":
+            log("Settings say off, but protection was never turned off with the challenge; turning it back on")
+            s.enabled, s.pausedUntil = True, 0
+            save_settings(s)
     shield = Shield(simulate=simulate)
     shield.start()
     try:
@@ -865,12 +1178,40 @@ def cmd_daemon(simulate=False, seconds=None):
             print("DEMO http://127.0.0.1:%d/?t=%s" % (PORT, token), flush=True)
     except OSError as e:
         log("Control page unavailable: %s" % e)
+    sd_notify("READY=1")
     done = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *a: done.set())
+
+    def on_term(*_):
+        # Stopped while protection is on (e.g. after a drop-in override): come back in a few seconds.
+        # The restart runs as a separate transient unit, so stopping this service cannot cancel it.
+        if not simulate and shutil.which("systemd-run"):
+            try:
+                if load_settings().enabled:
+                    run(["systemd-run", "--quiet", "--collect", "--on-active=3",
+                         "--timer-property=AccuracySec=500ms", "--unit=shieldhero-revive-%d" % int(time.time()),
+                         "/usr/bin/python3", os.path.join(INSTALL_DIR, "shieldhero", "shieldhero.py"), "guard"])
+                    log("Stopped while protection is on; scheduled a restart")
+            except Exception:
+                pass
+        done.set()
+
+    signal.signal(signal.SIGTERM, on_term)
     signal.signal(signal.SIGINT, lambda *a: done.set())
     done.wait(seconds)
     log("ShieldHero Linux stopping")
     shield.stop()
+
+
+def cmd_guard():
+    """Run by the watchdog timer: undo unit overrides and make sure the service runs."""
+    report = []
+    if load_settings().enabled:
+        repair_units(report)
+    run(["systemctl", "reset-failed", SERVICE])
+    if run(["systemctl", "is-active", "--quiet", SERVICE])[0] != 0:
+        run(["systemctl", "start", "--no-block", SERVICE])
+        log("Watchdog started the service again")
+    return 0
 
 
 def cmd_open():
@@ -891,9 +1232,13 @@ def cmd_open():
 
 
 def main(argv):
-    global LOG_TO_CONSOLE
+    global LOG_TO_CONSOLE, DATA_DIR, HOSTS_PATH, POLICY_ROOT, NSS_PATH
     cmd = argv[1] if len(argv) > 1 else "help"
-    if cmd == "daemon":
+    if cmd in ("daemon", "guard"):
+        # The real service never follows the test overrides (a drop-in could otherwise point it elsewhere).
+        DATA_DIR, HOSTS_PATH, POLICY_ROOT, NSS_PATH = DEFAULT_DATA_DIR, "/etc/hosts", "", "/etc/nsswitch.conf"
+        if cmd == "guard":
+            return cmd_guard()
         cmd_daemon()
         return 0
     if cmd == "demo":   # control page with simulated guards (for testing)

@@ -87,11 +87,13 @@ class PolicyTest(unittest.TestCase):
             json.dump({"policies": {"DisableTelemetry": True}}, f)
         g, rep = sh.PolicyGuard(), []
         g.enforce(True, ["bad.com"], False, rep)
-        brave = json.load(open(sh.rooted("/etc/brave/policies/managed/shieldhero.json")))
+        with open(sh.rooted("/etc/brave/policies/managed/shieldhero.json")) as f:
+            brave = json.load(f)
         self.assertTrue(brave["ForceGoogleSafeSearch"])
         self.assertTrue(brave["TorDisabled"])
         self.assertEqual(brave["URLBlocklist"], ["bad.com"])
-        p = json.load(open(ff))["policies"]
+        with open(ff) as f:
+            p = json.load(f)["policies"]
         self.assertTrue(p["DisableTelemetry"])
         self.assertTrue(p["DisablePrivateBrowsing"])
         self.assertIn("*://*.bad.com/*", p["WebsiteFilter"]["Block"])
@@ -100,7 +102,8 @@ class PolicyTest(unittest.TestCase):
         self.assertTrue(os.path.exists(sh.rooted("/etc/opt/chrome/policies/managed/shieldhero.json")))
         g.enforce(False, [], False, rep)
         self.assertFalse(os.path.exists(sh.rooted("/etc/brave/policies/managed/shieldhero.json")))
-        self.assertEqual(json.load(open(ff)), {"policies": {"DisableTelemetry": True}})
+        with open(ff) as f:
+            self.assertEqual(json.load(f), {"policies": {"DisableTelemetry": True}})
 
 
 class ClassifyTest(unittest.TestCase):
@@ -143,6 +146,58 @@ class ShieldApiTest(unittest.TestCase):
         self.assertIsNone(s.apply("lines", {"value": 8}))
         self.assertEqual(s.settings.challengeLines, 8)
         self.assertIsNotNone(s.apply("lines", {"value": 5}))   # loosening needs the challenge
+
+
+class EdgeCaseTest(unittest.TestCase):
+    def test_clock_moved_back_ends_pause(self):
+        now = 10 ** 12
+        self.assertFalse(sh.Settings(pausedUntil=now + 30 * 60000).active(now))
+        self.assertTrue(sh.Settings(pausedUntil=now + 30 * 60000).active(now - 365 * 86400000))
+        self.assertFalse(sh.Settings(enabled=False).active(now))
+
+    def test_nsswitch(self):
+        ok = "passwd: files\nhosts:          files mdns4_minimal [NOTFOUND=return] dns\n"
+        self.assertIsNone(sh.fix_nss_hosts(ok))
+        bad = "passwd: files\nhosts: dns files [NOTFOUND=return] mdns4\n"
+        self.assertIn("hosts:          files dns mdns4", sh.fix_nss_hosts(bad))
+        self.assertIn("hosts:          files dns", sh.fix_nss_hosts("hosts: dns\n"))
+        self.assertIn("hosts:          files dns", sh.fix_nss_hosts("passwd: files\n"))
+
+    def test_proxy_locked(self):
+        self.assertEqual(sh.chromium_policy("Chrome", [])["ProxySettings"], {"ProxyMode": "system"})
+        self.assertTrue(sh.chromium_policy("Brave", [])["BraveVPNDisabled"])
+        self.assertTrue(sh.firefox_policy([])["Proxy"]["Locked"])
+
+    def test_conflicting_policy_file_is_neutralised(self):
+        folder = os.path.join(SCRATCH, "managed")
+        os.makedirs(folder, exist_ok=True)
+        other = os.path.join(folder, "zz-mine.json")
+        with open(other, "w") as f:
+            json.dump({"IncognitoModeAvailability": 0, "HomepageLocation": "https://example.com"}, f)
+        sh.PolicyGuard._strip_conflicts(folder, sh.chromium_policy("Chrome", []), [])
+        with open(other) as f:
+            self.assertEqual(json.load(f), {"HomepageLocation": "https://example.com"})
+
+    def test_ruleset_rejects_dns_that_escaped_nat(self):
+        r = sh.DnsGuard.ruleset()
+        self.assertEqual(r.count("ct original proto-dst 53"), 4)
+        self.assertIn("th dport 53 ip daddr != @family4 ip daddr != 127.0.0.0/8 reject", r)
+
+    def test_tunnels_are_blocked(self):
+        for name in ("tor", "dnscrypt-proxy", "warp-svc", "cloudflared"):
+            self.assertEqual(sh.classify("/usr/bin/" + name, SCRATCH), "unmanaged")
+
+    def test_last_state_event(self):
+        os.makedirs(sh.DATA_DIR, exist_ok=True)
+        path = os.path.join(sh.DATA_DIR, "events.log")
+        with open(path, "w") as f:
+            f.write("x  Protection is ON\n")
+        self.assertEqual(sh.last_state_event(), "on")
+        with open(path, "a") as f:
+            f.write("x  Turned off with the challenge; ShieldHero can now be uninstalled\nx  Protection is OFF\n")
+        self.assertEqual(sh.last_state_event(), "off")
+        os.remove(path)
+        self.assertIsNone(sh.last_state_event())
 
 
 @unittest.skipUnless(shutil.which("nft"), "nftables not installed")

@@ -9,7 +9,9 @@ systemctl disable shieldhero.service 2>/dev/null
 chattr -R -i /opt/shieldhero 2>/dev/null
 for f in shieldhero.service shieldhero-watchdog.service shieldhero-watchdog.timer; do
     chattr -i /etc/systemd/system/$f 2>/dev/null; rm -f /etc/systemd/system/$f
+    chattr -R -i /etc/systemd/system/$f.d 2>/dev/null; rm -rf /etc/systemd/system/$f.d
 done
+chattr -i /var/lib/shieldhero/settings.json 2>/dev/null
 rm -rf /run/systemd/system/shieldhero.service.d
 systemctl daemon-reload
 rm -f /usr/local/bin/shieldhero /usr/share/applications/shieldhero.desktop

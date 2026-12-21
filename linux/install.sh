@@ -7,6 +7,7 @@ command -v nft >/dev/null || echo "Warning: nftables (nft) not found; the DNS lo
 SRC=$(cd "$(dirname "$0")" && pwd)
 DEST=/opt/shieldhero
 
+systemctl stop shieldhero-watchdog.timer 2>/dev/null || true
 if systemctl is-active --quiet shieldhero.service; then
     if ! systemctl stop shieldhero.service 2>/dev/null; then
         echo "Protection is on, so ShieldHero is locked. Turn it off in the ShieldHero app (typed challenge), then run this again."
@@ -16,6 +17,7 @@ fi
 [ -d "$DEST" ] && chattr -R -i "$DEST" 2>/dev/null || true
 for f in shieldhero.service shieldhero-watchdog.service shieldhero-watchdog.timer; do
     [ -e /etc/systemd/system/$f ] && chattr -i /etc/systemd/system/$f 2>/dev/null || true
+    [ -d /etc/systemd/system/$f.d ] && chattr -R -i /etc/systemd/system/$f.d 2>/dev/null || true
 done
 
 mkdir -p "$DEST/shieldhero" "$DEST/ui" "$DEST/data" /var/lib/shieldhero
