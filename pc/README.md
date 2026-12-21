@@ -19,14 +19,24 @@ No paid store account needed. Nothing is sent anywhere; the control page is serv
 
 ## Install
 
-1. Build (uses the C# compiler that ships with Windows, no downloads): `powershell -ExecutionPolicy Bypass -File build.ps1`
-2. In `dist\`, double-click **Install ShieldHero PC.cmd** and accept the administrator prompt.
-3. Open **ShieldHero PC** from the Start menu to see the status, add sites, pause or turn off.
+1. Download **ShieldHeroPC-Setup-<version>.exe** from the GitHub release (or build it, below).
+2. Run it, accept the administrator prompt and press **Install**. Running a newer Setup later updates the app
+   (only while protection is off).
+3. Open **ShieldHero PC** from the Start menu or the desktop. It opens in its own window.
+
+ShieldHero PC shows up in **Settings > Apps > Installed apps** like any other program.
 
 ## Uninstall
 
-Open ShieldHero PC, choose **Turn off** (typed challenge), then run as administrator:
-`powershell -ExecutionPolicy Bypass -File "C:\Program Files\ShieldHero PC\uninstall.ps1"`
+Settings > Apps > Installed apps > ShieldHero PC > **Uninstall**. While protection is on the uninstaller refuses
+and removes nothing: open ShieldHero PC, choose **Turn off** (typed challenge), then uninstall again. It puts DNS,
+browser settings, the hosts file and the firewall back the way they were.
+
+## Build
+
+Uses the C# compiler that ships with Windows, no downloads:
+`powershell -ExecutionPolicy Bypass -File build.ps1` makes `dist\` (the app's files) and `out\ShieldHeroPC-Setup-<version>.exe`.
+The version is in `src/Common/AppInfo.cs`.
 
 ## Test without changing anything
 
@@ -46,8 +56,12 @@ ShieldHeroPC.exe --dry-run     # lists what the service would change on this PC
 
 ```
 src/Service/   ShieldHeroPC.exe: service, guards (DNS, firewall, hosts, policies, browsers), control server, self-tests
-src/Launcher/  ShieldHeroPC-Launcher.exe: Start menu shortcut that opens the control page
-ui/index.html  control page
-data/          adult-domains.txt (generated from the Android app by tools/gen_domains.py)
-build.ps1, install.ps1, uninstall.ps1, "Install ShieldHero PC.cmd"
+src/Launcher/  ShieldHeroPC-Launcher.exe: the dashboard app (its own window, drawn with Windows' WebView2)
+src/Setup/     ShieldHeroPC-Setup-<version>.exe: installer with every file inside; adds the Installed apps entry
+src/Uninstall/ "Uninstall ShieldHero PC.exe": removes everything, only after protection was turned off
+src/Common/    AppInfo.cs (version, names, folders) and the administrator manifest
+lib/webview2/  WebView2 SDK DLLs (Microsoft-signed)
+ui/index.html  dashboard page
+data/          adult-domains.txt (generated from the Android app by tools/gen_domains.py), shieldhero.ico (tools/make-icon.ps1)
+build.ps1
 ```

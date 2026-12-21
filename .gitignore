@@ -16,5 +16,6 @@ android/signing/
 
 # PC (pc/)
 pc/dist/
+pc/out/
 *.tmp
 __pycache__/
