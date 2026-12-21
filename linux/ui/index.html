@@ -103,7 +103,7 @@
   <h2>Protection settings</h2>
   <div class="card">
     <div class="toggle"><div><b>Lock DNS to the family filter</b><div class="sub">Every DNS query is redirected to 1.1.1.3 (nftables). DNS-over-TLS and public DNS servers are blocked.</div></div><button class="switch" id="sw_lockDns"></button></div>
-    <div class="toggle"><div><b>Close other browsers</b><div class="sub">Opera, Vivaldi, Tor Browser, Flatpak browsers and other forks could skip the rules, so they are closed when they start.</div></div><button class="switch" id="sw_blockOtherBrowsers"></button></div>
+    <div class="toggle"><div><b>Close other browsers</b><div class="sub">Opera, Vivaldi, Tor Browser, Flatpak browsers and other forks could skip the rules, so they are closed when they start, cannot be installed with apt or pacman, and are uninstalled if installed another way. Chrome, Brave, Edge and Chromium are closed if the ShieldHero extension is not running in them.</div></div><button class="switch" id="sw_blockOtherBrowsers"></button></div>
     <div class="toggle"><div><b>Lines to type to unlock</b><div class="sub">Needed to pause, turn off, remove a site or loosen a setting. Lowering it also needs the challenge.</div></div>
       <select id="lines"><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></div>
     <div class="toggle"><div><b>Always on in browsers</b><div class="sub">SafeSearch (Google, Bing, DuckDuckGo), YouTube Restricted Mode, no incognito / InPrivate / guest windows, browser "secure DNS" locked off.</div></div><span class="chip">Locked</span></div>

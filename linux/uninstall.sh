@@ -12,6 +12,9 @@ for f in shieldhero.service shieldhero-watchdog.service shieldhero-watchdog.time
     chattr -R -i /etc/systemd/system/$f.d 2>/dev/null; rm -rf /etc/systemd/system/$f.d
 done
 chattr -i /var/lib/shieldhero/settings.json 2>/dev/null
+for f in /etc/apt/apt.conf.d/05shieldhero /etc/pacman.d/hooks/00-shieldhero.hook; do
+    chattr -i "$f" 2>/dev/null; rm -f "$f"
+done
 rm -rf /run/systemd/system/shieldhero.service.d
 systemctl daemon-reload
 rm -f /usr/local/bin/shieldhero /usr/share/applications/shieldhero.desktop

@@ -8,7 +8,13 @@ Runs as a root systemd service and keeps these protections on:
     at their SafeSearch / Restricted Mode addresses; DNS-over-HTTPS endpoints are blocked.
   * Browser policies for Chrome, Chromium, Brave, Edge and Firefox (SafeSearch, no incognito/private
     windows, browser secure-DNS off, your sites in their block lists).
-  * Other browsers (Opera, Vivaldi, Tor Browser, Flatpak browsers, forks...) are closed when they start.
+  * Local DNS filter (127.0.0.1:5399): blocks listed sites and all their subdomains, forwards the rest
+    to the family resolver. nftables sends this computer's DNS to it (straight to 1.1.1.3 if it is down).
+  * The ShieldHero browser extension is force-installed by policy in Chrome, Chromium, Brave and Edge
+    (cannot be disabled or removed): keyword and page-content blocking. A policy browser whose
+    extension stops checking in is closed.
+  * Other browsers (Opera, Vivaldi, Tor Browser, Flatpak browsers, forks...) are closed when they start;
+    apt and pacman refuse to install them and they are uninstalled if they get installed another way.
   * Weakening anything needs a typed challenge on the local control page (127.0.0.1:47613).
 
 Only the Python 3 standard library is used. Commands:
@@ -32,8 +38,16 @@ import time
 import uuid
 from datetime import datetime
 
-VERSION = "1.0.0"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crx           # noqa: E402  packs the browser extension (CRX3)
+import dnsfilter     # noqa: E402  local filtering DNS forwarder
+import installguard  # noqa: E402  blocks installing unauthorized browsers
+
+VERSION = "1.1.0"
 PORT = 47613
+EXT_UPDATE_URL = "http://127.0.0.1:%d/ext/update.xml" % PORT
+DNS_FILTER_PORT = 5399
+DNS_MARK = 0x5348   # set on the DNS filter's own upstream queries so nftables lets them through
 INSTALL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DATA_DIR = "/var/lib/shieldhero"
 DATA_DIR = os.environ.get("SHIELDHERO_DATA", DEFAULT_DATA_DIR)
@@ -284,10 +298,25 @@ def clean_domain(value):
 class DnsGuard:
     TABLE = "shieldhero"
 
+    def __init__(self):
+        self.filter_v4 = False   # local DNS filter answering on 127.0.0.1:DNS_FILTER_PORT
+        self.filter_v6 = False   # ... and on [::1]:DNS_FILTER_PORT
+
     @staticmethod
-    def ruleset():
+    def ruleset(filter_v4=False, filter_v6=False):
         fam4, fam6 = ", ".join(FAMILY_V4), ", ".join(FAMILY_V6)
         pub4, pub6 = ", ".join(PUBLIC_RESOLVERS_V4), ", ".join(PUBLIC_RESOLVERS_V6)
+        # With the local filter running, every DNS query from this computer goes to it (it blocks listed
+        # sites and all their subdomains, then asks the family resolver). Its own queries carry DNS_MARK.
+        # Without it, queries go straight to the family resolver as before.
+        if filter_v4:
+            out4 = f"meta nfproto ipv4 meta l4proto {{ tcp, udp }} th dport 53 dnat ip to 127.0.0.1:{DNS_FILTER_PORT}"
+        else:
+            out4 = f"meta l4proto {{ tcp, udp }} th dport 53 ip daddr != @family4 dnat ip to {FAMILY_V4[0]}"
+        if filter_v6:
+            out6 = f"meta nfproto ipv6 meta l4proto {{ tcp, udp }} th dport 53 dnat ip6 to [::1]:{DNS_FILTER_PORT}"
+        else:
+            out6 = f"meta l4proto {{ tcp, udp }} th dport 53 ip6 daddr != @family6 dnat ip6 to {FAMILY_V6[0]}"
         body = f"""table inet {DnsGuard.TABLE} {{
 	set family4 {{ type ipv4_addr; elements = {{ {fam4} }} }}
 	set family6 {{ type ipv6_addr; elements = {{ {fam6} }} }}
@@ -295,10 +324,12 @@ class DnsGuard:
 	set resolvers6 {{ type ipv6_addr; elements = {{ {pub6} }} }}
 	chain dns_out {{
 		type nat hook output priority -100; policy accept;
+		meta mark {DNS_MARK:#x} ip daddr @family4 return
+		meta mark {DNS_MARK:#x} ip6 daddr @family6 return
 		ip daddr 127.0.0.0/8 return
 		ip6 daddr ::1 return
-		meta l4proto {{ tcp, udp }} th dport 53 ip daddr != @family4 dnat ip to {FAMILY_V4[0]}
-		meta l4proto {{ tcp, udp }} th dport 53 ip6 daddr != @family6 dnat ip6 to {FAMILY_V6[0]}
+		{out4}
+		{out6}
 	}}
 	chain dns_forward {{
 		type nat hook prerouting priority -100; policy accept;
@@ -312,8 +343,8 @@ class DnsGuard:
 		ip6 daddr @resolvers6 reject
 		meta l4proto {{ tcp, udp }} th dport 53 ip daddr != @family4 ip daddr != 127.0.0.0/8 reject
 		meta l4proto {{ tcp, udp }} th dport 53 ip6 daddr != @family6 ip6 daddr != ::1 reject
-		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip daddr != @family4 ip daddr != 127.0.0.0/8 reject
-		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip6 daddr != @family6 ip6 daddr != ::1 reject
+		ct direction original meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip daddr != @family4 ip daddr != 127.0.0.0/8 reject
+		ct direction original meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip6 daddr != @family6 ip6 daddr != ::1 reject
 	}}
 	chain block_forward {{
 		type filter hook forward priority 0; policy accept;
@@ -322,24 +353,27 @@ class DnsGuard:
 		ip6 daddr @resolvers6 reject
 		meta l4proto {{ tcp, udp }} th dport 53 ip daddr != @family4 reject
 		meta l4proto {{ tcp, udp }} th dport 53 ip6 daddr != @family6 reject
-		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip daddr != @family4 reject
-		meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip6 daddr != @family6 reject
+		ct direction original meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip daddr != @family4 reject
+		ct direction original meta l4proto {{ tcp, udp }} ct original proto-dst 53 ip6 daddr != @family6 reject
 	}}
 }}
 """
         return body
 
-    @staticmethod
-    def fingerprint():
-        return hashlib.sha256(DnsGuard.ruleset().encode()).hexdigest()[:16]
-
     def status(self):
-        """True when our table is loaded and still has all its rules."""
+        """True when our table is loaded, still has all its rules and sends DNS where it should now."""
         code, out = run(["nft", "list", "table", "inet", self.TABLE])
         if code != 0:
             return False
-        return out.count("dnat ip") >= 2 and out.count("dnat ip6") >= 2 and out.count("reject") >= 14 \
-            and out.count("ct original") >= 4
+        local4 = "dnat ip to 127.0.0.1:%d" % DNS_FILTER_PORT in out
+        local6 = "dnat ip6 to [::1]:%d" % DNS_FILTER_PORT in out
+        return local4 == self.filter_v4 and local6 == self.filter_v6 \
+            and (local4 or "dnat ip to %s" % FAMILY_V4[0] in out) and (local6 or "dnat ip6 to %s" % FAMILY_V6[0] in out) \
+            and out.count("dnat ip") >= 2 and out.count("reject") >= 14 and out.count("ct original") >= 4 \
+            and out.count("meta mark") >= 2
+
+    def target(self):
+        return "local filter, then %s" % FAMILY_V4[0] if self.filter_v4 else FAMILY_V4[0]
 
     def enforce(self, on, dry_run, report):
         if not shutil.which("nft"):
@@ -347,9 +381,10 @@ class DnsGuard:
             return
         loaded = self.status()
         if on and not loaded:
-            report.append(("WOULD load" if dry_run else "Loading") + " nftables DNS lock (redirect to %s)" % FAMILY_V4[0])
+            report.append(("WOULD load" if dry_run else "Loading") + " nftables DNS lock (redirect to %s)" % self.target())
             if not dry_run:
-                script = f"table inet {self.TABLE}\ndelete table inet {self.TABLE}\n" + self.ruleset()
+                script = f"table inet {self.TABLE}\ndelete table inet {self.TABLE}\n" + \
+                    self.ruleset(self.filter_v4, self.filter_v6)
                 code, out = run(["nft", "-f", "-"], script)
                 log("DNS lock applied" if code == 0 else "DNS lock failed: " + out.strip())
                 if code == 0 and shutil.which("resolvectl"):
@@ -512,7 +547,7 @@ POLICY_FILE = "shieldhero.json"
 FIREFOX_KEYS = ["DisablePrivateBrowsing", "BlockAboutConfig", "DNSOverHTTPS", "WebsiteFilter", "Proxy"]
 
 
-def chromium_policy(name, blocked):
+def chromium_policy(name, blocked, ext_id=None):
     p = {
         "ForceGoogleSafeSearch": True,
         "ForceYouTubeRestrict": 1,
@@ -523,7 +558,16 @@ def chromium_policy(name, blocked):
         "URLBlocklist": list(blocked),
         # Policy beats extensions: proxy/VPN extensions cannot route around DNS and the hosts file.
         "ProxySettings": {"ProxyMode": "system"},
+        # No unpacked ("developer mode") extensions, which could also act as a proxy.
+        "ExtensionDeveloperModeSettings": 1,
     }
+    if ext_id:
+        # Our extension is installed by policy: it cannot be disabled or removed from the browser.
+        p["ExtensionInstallForcelist"] = ["%s;%s" % (ext_id, EXT_UPDATE_URL)]
+        p["ExtensionSettings"] = {ext_id: {"installation_mode": "force_installed", "update_url": EXT_UPDATE_URL,
+                                           "toolbar_pin": "force_pinned"}}
+        # DevTools stay available for web pages, but not for policy-installed extensions (ours).
+        p["DeveloperToolsAvailability"] = 1
     if name == "Brave":
         p["TorDisabled"] = True
         p["BraveVPNDisabled"] = True
@@ -587,11 +631,11 @@ class PolicyGuard:
             except (OSError, ValueError):
                 continue
 
-    def enforce(self, on, blocked, dry_run, report):
+    def enforce(self, on, blocked, dry_run, report, ext_id=None):
         for name, d in CHROMIUM_POLICY_DIRS.items():
             path = os.path.join(rooted(d), POLICY_FILE)
             try:
-                wanted = json.dumps(chromium_policy(name, blocked), indent=2, sort_keys=True) + "\n"
+                wanted = json.dumps(chromium_policy(name, blocked, ext_id), indent=2, sort_keys=True) + "\n"
                 current = None
                 if os.path.exists(path):
                     with open(path, encoding="utf-8") as f:
@@ -660,6 +704,7 @@ MANAGED_PATTERNS = [
     r"^/usr/lib(64)?/chromium(-browser)?/chrom(e|ium|ium-browser)$",
     r"^/snap/chromium/[^/]+/usr/lib/chromium-browser/chrome$",
     r"^/opt/brave\.com/brave[^/]*/brave$",
+    r"^/opt/brave-bin/brave$",   # Arch (AUR brave-bin); reads the same /etc/brave policies
     r"^/opt/microsoft/msedge[^/]*/msedge$",
     r"^/usr/lib(64)?/firefox(-esr)?/firefox(-esr|-bin)?$",
     r"^/opt/firefox/firefox(-bin)?$",
@@ -707,14 +752,158 @@ def classify(exe, root="/"):
     return None
 
 
+def is_gecko(exe):
+    return "firefox" in os.path.basename(exe or "")
+
+
+def proc_stat(pid):
+    """(parent pid, start time in clock ticks since boot) of a process, or None."""
+    try:
+        with open("/proc/%s/stat" % pid, encoding="utf-8", errors="replace") as f:
+            fields = f.read().rsplit(")", 1)[1].split()
+        return int(fields[1]), int(fields[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def proc_exe(pid):
+    try:
+        return os.readlink("/proc/%s/exe" % pid).replace(" (deleted)", "")
+    except OSError:
+        return None
+
+
+def is_helper_process(pid):
+    """Chromium helpers (zygote, renderer, GPU, utility...) run with --type=; the main process does not.
+    The sandboxed zygote's parent is not the browser, so it must never be judged as a browser itself."""
+    try:
+        with open("/proc/%s/cmdline" % pid, "rb") as f:
+            return any(a.startswith(b"--type=") for a in f.read().split(b"\0"))
+    except OSError:
+        return True
+
+
+def instance_root(pid):
+    """The main process of a browser: the highest ancestor that runs the same program. The walk goes
+    through other programs too (Chromium's setuid chrome-sandbox sits between the browser and its
+    sandboxed zygote), so a helper is never mistaken for a browser of its own."""
+    pid, exe = int(pid), proc_exe(pid)
+    if exe is None:
+        return None
+    root, cur = pid, pid
+    for _ in range(64):
+        st = proc_stat(cur)
+        if st is None or st[0] <= 1:
+            break
+        cur = st[0]
+        if proc_exe(cur) == exe:
+            root = cur
+    return root
+
+
+def seconds_since_boot(ticks):
+    try:
+        with open("/proc/uptime") as f:
+            up = float(f.read().split()[0])
+        return up - ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError):
+        return 0.0
+
+
+def peer_pid(client_port, server_port=PORT):
+    """The process that owns the local TCP connection 127.0.0.1:client_port -> 127.0.0.1:server_port."""
+    want_local, want_remote = "0100007F:%04X" % client_port, "0100007F:%04X" % server_port
+    inode = None
+    try:
+        with open("/proc/net/tcp", encoding="utf-8") as f:
+            for line in f.readlines()[1:]:
+                parts = line.split()
+                if len(parts) > 9 and parts[1] == want_local and parts[2] == want_remote:
+                    inode = parts[9]
+                    break
+    except OSError:
+        return None
+    if not inode or inode == "0":
+        return None
+    target = "socket:[%s]" % inode
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            for fd in os.listdir("/proc/%s/fd" % pid):
+                try:
+                    if os.readlink("/proc/%s/fd/%s" % (pid, fd)) == target:
+                        return int(pid)
+                except OSError:
+                    continue
+        except OSError:
+            continue
+    return None
+
+
 class BrowserGuard:
     POLL_SECONDS = 2
+    GRACE_SECONDS = 90    # time a browser gets to load our extension and check in
+    STALE_SECONDS = 150   # the extension checks in every 30 s; silence this long means it is gone
 
     def __init__(self):
         self.active = False
+        self.require_extension = False   # Chromium browsers must run our extension (set when it is packed)
         self.seen = {}
         self.cache = {}
+        self.roots = {}      # main pid of each running policy browser -> (exe, start ticks)
+        self.hellos = {}     # main pid -> (start ticks, last check-in time.monotonic())
+        self.since = time.monotonic()   # grace also counts from when the rule was switched on
+        self._lock = threading.Lock()
         self._stop = threading.Event()
+
+    def note_hello(self, pid):
+        """Called when our extension checks in from a connection owned by `pid`. Returns the browser exe."""
+        root = instance_root(pid)
+        st = proc_stat(root) if root else None
+        if st is None:
+            return None
+        with self._lock:
+            self.hellos[root] = (st[1], time.monotonic())
+        return proc_exe(root)
+
+    def set_require(self, on):
+        if on and not self.require_extension:
+            self.since = time.monotonic()
+        self.require_extension = on
+
+    def check_extension(self, dry_run, report):
+        """Closes policy browsers (Chrome, Brave, Edge, Chromium) whose ShieldHero extension is not running."""
+        now = time.monotonic()
+        with self._lock:
+            for root, (exe, start) in list(self.roots.items()):
+                st = proc_stat(root)
+                if st is None or st[1] != start:
+                    self.roots.pop(root, None)
+                    self.hellos.pop(root, None)
+                    continue
+                hello = self.hellos.get(root)
+                if hello and hello[0] != start:
+                    hello = None   # left over from an earlier process with the same pid
+                if hello:
+                    if now - hello[1] < self.STALE_SECONDS:   # checked in recently
+                        continue
+                elif min(seconds_since_boot(start), now - self.since) < self.GRACE_SECONDS:
+                    continue   # still starting up and loading the extension
+                if is_helper_process(root) or instance_root(root) != root:
+                    self.roots.pop(root, None)   # a helper process after all, not a browser of its own
+                    continue
+                if report is not None:
+                    report.append("Browser without the ShieldHero extension: %s %s" % (exe, "WOULD close" if dry_run else "closing"))
+                if dry_run:
+                    continue
+                try:
+                    os.kill(root, getattr(signal, "SIGKILL", 9))
+                    log("Closed %s (pid %d): the ShieldHero extension was not running in it" % (exe, root))
+                except OSError:
+                    pass
+                self.roots.pop(root, None)
+                self.hellos.pop(root, None)
 
     def start(self):
         threading.Thread(target=self._loop, name="browsers", daemon=True).start()
@@ -752,6 +941,13 @@ class BrowserGuard:
                 self.cache[key] = kind
             if kind is None:
                 continue
+            if kind == "managed" and not is_gecko(exe) and not is_helper_process(pid):
+                root = instance_root(pid)
+                st = proc_stat(root) if root else None
+                if st is not None:
+                    with self._lock:
+                        if root not in self.roots:
+                            self.roots[root] = (proc_exe(root), st[1])
             if report is not None:
                 report.append("Browser %s: %s" % ("protected" if kind == "managed" else ("WOULD close" if dry_run else "closing"), exe))
             if kind == "unmanaged" and not dry_run and self.active:
@@ -763,6 +959,8 @@ class BrowserGuard:
         for pid in list(self.seen):
             if pid not in alive:
                 del self.seen[pid]
+        if self.require_extension and (self.active or dry_run):
+            self.check_extension(dry_run, report)
 
     @staticmethod
     def _is_container(pid):
@@ -772,6 +970,134 @@ class BrowserGuard:
             return "app-flatpak" in cg or "/flatpak" in cg
         except OSError:
             return False
+
+
+# ---- browser extension ------------------------------------------------------------------------
+
+class ExtGuard:
+    """Packs the ShieldHero extension (signed with a key made on this computer) and serves it to browsers."""
+
+    def __init__(self):
+        self.src = os.path.join(INSTALL_DIR, "extension")
+        self.id = None
+        self.version = None
+        self.error = None
+        self.tried = 0.0
+        self.keywords = load_domains(os.path.join(INSTALL_DIR, "data", "adult-keywords.txt"))
+
+    def folder(self):
+        return os.path.join(DATA_DIR, "ext")
+
+    def crx_path(self):
+        return os.path.join(self.folder(), "shieldhero.crx")
+
+    def prepare(self):
+        """Repacks the extension when its source changed. Returns True when an extension is ready."""
+        self.tried = time.monotonic()
+        if not os.path.isdir(self.src):
+            self.error = "extension source missing"
+            return False
+        state_path = os.path.join(self.folder(), "state.json")
+        try:
+            want = crx.source_hash(self.src)
+            try:
+                with open(state_path, encoding="utf-8") as f:
+                    state = json.load(f)
+            except (OSError, ValueError):
+                state = {}
+            if state.get("hash") == want and state.get("id") and os.path.exists(self.crx_path()):
+                self.id, self.version = state["id"], state["version"]
+                return True
+            os.makedirs(self.folder(), exist_ok=True)
+            os.chmod(self.folder(), 0o700)
+            key = os.path.join(self.folder(), "key.pem")
+            crx.ensure_key(key)
+            self.id, self.version = crx.pack(self.src, key, self.crx_path())
+            with open(state_path, "w", encoding="utf-8") as f:
+                json.dump({"hash": want, "id": self.id, "version": self.version}, f)
+            log("Browser extension %s packed (id %s)" % (self.version, self.id))
+            self.error = None
+            return True
+        except Exception as e:   # no openssl, disk full...: keep the other protections running
+            if self.error != str(e):
+                log("Could not pack the browser extension: %s" % e)
+            self.error = str(e)
+            return bool(self.id)
+
+    def update_xml(self):
+        return crx.update_manifest(self.id, self.version, "http://127.0.0.1:%d/ext/shieldhero.crx" % PORT)
+
+
+# ---- unauthorized browser installs --------------------------------------------------------------
+
+HOOK_CMD = "/usr/bin/python3 /opt/shieldhero/shieldhero/shieldhero.py"
+HOOK_FILES = ["/etc/apt/apt.conf.d/05shieldhero", "/etc/pacman.d/hooks/00-shieldhero.hook"]
+PKG_DB_PATHS = ["/var/lib/dpkg/status", "/var/lib/rpm", "/usr/lib/sysimage/rpm", "/var/lib/pacman/local",
+                "/var/lib/flatpak/app", "/var/lib/snapd/snaps"]
+
+
+def enforce_install_hooks(on, dry_run, report):
+    """apt and pacman refuse to install unauthorized browsers while protection is on."""
+    real = not POLICY_ROOT
+    if real and not dry_run:
+        for f in HOOK_FILES:
+            set_immutable(f, False)
+    installguard.install_hooks(on, dry_run, report, HOOK_CMD, root=POLICY_ROOT)
+    if real and on and not dry_run:
+        for f in HOOK_FILES:
+            set_immutable(f, True)
+
+
+class InstallWatch:
+    """Removes unauthorized browsers that were installed anyway (dpkg -i, dnf, Flatpak, Snap...)."""
+    POLL_SECONDS = 10
+    FULL_SWEEP_SECONDS = 600
+
+    def __init__(self):
+        self.active = False
+        self.last_sig = None
+        self.last_sweep = 0.0
+        self._stop = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._loop, name="installs", daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+
+    @staticmethod
+    def signature():
+        sig = []
+        homes = []
+        try:
+            homes = [os.path.join("/home", h, ".local/share/flatpak/app") for h in os.listdir("/home")]
+        except OSError:
+            pass
+        for p in PKG_DB_PATHS + homes:
+            try:
+                sig.append((p, os.stat(p).st_mtime_ns))
+            except OSError:
+                pass
+        return sig
+
+    def _loop(self):
+        while not self._stop.wait(self.POLL_SECONDS):
+            if not self.active:
+                continue
+            try:
+                sig = self.signature()
+                if sig != self.last_sig or time.monotonic() - self.last_sweep > self.FULL_SWEEP_SECONDS:
+                    self.last_sig, self.last_sweep = sig, time.monotonic()
+                    self.sweep(False, [])
+            except Exception as e:
+                log("Install watcher error: %s" % e)
+
+    def sweep(self, dry_run, report):
+        items = installguard.find_installed(run)
+        if items:
+            installguard.remove_installed(items, run, dry_run, report, log)
+        elif report is not None:
+            report.append("Unauthorized browsers installed: none")
 
 
 # ---- lockdown ---------------------------------------------------------------------------------
@@ -924,6 +1250,10 @@ class Shield:
         self.hosts = HostsGuard(self.built_in)
         self.policies = PolicyGuard()
         self.browsers = BrowserGuard()
+        self.ext = ExtGuard()
+        self.installs = InstallWatch()
+        self.filters = []          # local DNS filters (IPv4, IPv6)
+        self.filter_list = None    # the blocklist they were last given
         self.settings = load_settings()
         self.challenge = None
         self.last_active = None
@@ -935,7 +1265,15 @@ class Shield:
         log("ShieldHero Linux %s started (%d built-in sites)" % (VERSION, len(self.built_in)))
         if not self.simulate:
             self.browsers.start()
+            self.installs.start()
+            self._start_filters()
         threading.Thread(target=self._loop, name="enforce", daemon=True).start()
+        if not self.simulate:
+            # Making the signing key takes a few seconds: do it after the first enforcement, not before.
+            def pack():
+                if self.ext.prepare():
+                    self.wake.set()
+            threading.Thread(target=pack, name="extension", daemon=True).start()
         if not self.simulate:
             threading.Thread(target=self._integrity, name="integrity", daemon=True).start()
 
@@ -943,6 +1281,49 @@ class Shield:
         self.stopped.set()
         self.wake.set()
         self.browsers.stop()
+        self.installs.stop()
+        for f in self.filters:
+            try:
+                f.stop()
+            except Exception:
+                pass
+
+    def _start_filters(self):
+        """Starts the local DNS filter on 127.0.0.1 and ::1 (whichever can be bound)."""
+        for f in self.filters:
+            try:
+                f.stop()
+            except Exception:
+                pass
+        self.filters, self.filter_list = [], None
+        for host in ("127.0.0.1", "::1"):
+            ups = FAMILY_V4 if host == "127.0.0.1" else FAMILY_V6 + FAMILY_V4
+            try:
+                f = dnsfilter.DnsFilter(listen_host=host, port=DNS_FILTER_PORT, upstreams=tuple(ups), mark=DNS_MARK, log=log)
+                f.start()
+                self.filters.append(f)
+            except Exception as e:
+                log("Local DNS filter on %s unavailable: %s" % (host, e))
+
+    def _update_filters(self, active, report):
+        """Keeps the filters' blocklist current, restarts them if stuck, and tells nftables what to use."""
+        wanted = tuple(sorted(set(self.built_in) | set(self.settings.custom) | set(DOH_HOSTS)))
+        if self.filter_list != wanted:
+            for f in self.filters:
+                f.set_blocklist(wanted)
+            self.filter_list = wanted
+        ok = {f.listen_host for f in self.filters if f.healthy()}
+        if active and len(ok) < len(self.filters):
+            log("Local DNS filter stopped answering; restarting it")
+            self._start_filters()
+            for f in self.filters:
+                f.set_blocklist(wanted)
+            self.filter_list = wanted
+            ok = {f.listen_host for f in self.filters if f.healthy()}
+        # If a filter is down, nftables sends that DNS straight to the family resolver instead.
+        self.dns.filter_v4 = "127.0.0.1" in ok
+        self.dns.filter_v6 = "::1" in ok
+        report.append("DNS filter: " + (", ".join(sorted(ok)) if ok else "not running (DNS goes straight to %s)" % FAMILY_V4[0]))
 
     def _loop(self):
         while not self.stopped.is_set():
@@ -987,19 +1368,36 @@ class Shield:
                     log("Protection paused until " + datetime.fromtimestamp(s.pausedUntil / 1000).strftime("%H:%M"))
                 else:
                     log("Protection is OFF")
-                lockdown(s.enabled)
-            if active and HostsGuard.refresh_safe_ips(s, now) and not dry_run:
-                save_settings(s)
+            # The DNS lock and hosts file come first: they are what matters in the first seconds after start.
+            if not self.simulate:
+                self._update_filters(active, report)
             self.dns.enforce(active and s.lockDns, dry_run, report)
-            self.policies.enforce(active, list(s.custom), dry_run, report)
             self.hosts.enforce(active, s, dry_run, report)
             if active:
                 enforce_nss(dry_run, report)
+            self.policies.enforce(active, list(s.custom), dry_run, report, self.ext.id)
+            report.append("Extension: " + ("force-installed (id %s)" % self.ext.id if self.ext.id else
+                                           "not available (%s)" % (self.ext.error or "not packed")))
+            if changed and not dry_run:
+                lockdown(s.enabled)
+            # Slower steps (DNS lookups, openssl) after the protections are in place.
+            if active and HostsGuard.refresh_safe_ips(s, now) and not dry_run:
+                save_settings(s)
+                self.hosts.enforce(active, s, dry_run, [])
+            if not dry_run and not self.ext.id and self.ext.error and time.monotonic() - self.ext.tried > 300:
+                self.ext.prepare()   # failed before (e.g. no openssl yet): retry every 5 minutes
+            guard_browsers = active and s.blockOtherBrowsers
+            enforce_install_hooks(guard_browsers, dry_run, report)
             if s.enabled and not dry_run:
                 repair_units(report)
-            self.browsers.active = active and s.blockOtherBrowsers and not dry_run
+            self.browsers.active = guard_browsers and not dry_run
+            # Only demand the extension once it can actually be installed, or every browser would close.
+            self.browsers.set_require(guard_browsers and bool(self.ext.id))
+            self.installs.active = guard_browsers and not dry_run
             if dry_run:
                 self.browsers.sweep(True, report)
+                if guard_browsers:
+                    self.installs.sweep(True, report)
             elif changed and self.browsers.active:
                 self.browsers.sweep(False, None)
             if not dry_run:
@@ -1014,9 +1412,19 @@ class Shield:
             "enabled": s.enabled, "pausedUntil": s.pausedUntil, "now": n, "active": s.active(n),
             "lockDns": s.lockDns, "blockOtherBrowsers": s.blockOtherBrowsers, "custom": s.custom,
             "builtInCount": len(self.built_in), "challengeLines": s.challengeLines,
-            "adapters": [{"name": "All DNS traffic", "dns": "redirected to %s" % FAMILY_V4[0] if dns_ok else "not redirected", "locked": dns_ok}],
+            "adapters": [{"name": "All DNS traffic", "dns": "redirected to %s" % self.dns.target() if dns_ok else "not redirected", "locked": dns_ok}],
+            "extension": {"id": self.ext.id, "version": self.ext.version, "error": self.ext.error,
+                          "browsersCheckedIn": len(self.browsers.hellos)},
+            "dnsFilter": [dict(f.stats, host=f.listen_host) for f in self.filters],
             "events": recent_events(40), "platform": "linux",
         }
+
+    def ext_config(self):
+        """What the browser extension needs. Nothing secret: the built-in keywords and your own sites."""
+        s = self.settings
+        active = s.active(now_ms())
+        return {"active": active, "custom": list(s.custom) if active else [],
+                "keywords": self.ext.keywords if active else [], "scanPages": active}
 
     def new_challenge(self):
         with self.lock:
@@ -1122,10 +1530,24 @@ def make_handler(shield, token):
             t = self.headers.get("X-Token") or (parse_qs(urlparse(self.path).query).get("t") or [None])[0]
             return host == "127.0.0.1:%d" % PORT and t is not None and secrets.compare_digest(t, token)
 
+        def _local_host(self):
+            return self.headers.get("Host", "") == "127.0.0.1:%d" % PORT
+
         def do_GET(self):
+            path = self.path.split("?")[0]
+            # The browsers fetch the force-installed extension from here (no token: browsers cannot send one).
+            if path in ("/ext/update.xml", "/ext/shieldhero.crx") and self._local_host():
+                if not shield.ext.id:
+                    return self._send(404, "text/plain", "Not ready")
+                if path == "/ext/update.xml":
+                    return self._send(200, "text/xml", shield.ext.update_xml())
+                try:
+                    with open(shield.ext.crx_path(), "rb") as f:
+                        return self._send(200, "application/x-chrome-extension", f.read())
+                except OSError:
+                    return self._send(404, "text/plain", "Not ready")
             if not self._authorized():
                 return self._send(403, "text/plain", "Forbidden")
-            path = self.path.split("?")[0]
             if path in ("/", "/index.html"):
                 with open(os.path.join(INSTALL_DIR, "ui", "index.html"), encoding="utf-8") as f:
                     return self._send(200, "text/html; charset=utf-8", f.read())
@@ -1134,9 +1556,20 @@ def make_handler(shield, token):
             self._send(404, "text/plain", "Not found")
 
         def do_POST(self):
+            path = self.path.split("?")[0]
+            if path == "/ext/hello":
+                # Only our extension can send this Origin (web pages cannot fake it). Which browser it runs
+                # in is read from the connection itself, so another program cannot check in for a browser.
+                origin = self.headers.get("Origin", "")
+                if not self._local_host() or not shield.ext.id or origin != "chrome-extension://" + shield.ext.id:
+                    return self._send(403, "text/plain", "Forbidden")
+                self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096))
+                pid = peer_pid(self.client_address[1])
+                if pid is not None:
+                    shield.browsers.note_hello(pid)
+                return self._send(200, "application/json", json.dumps(shield.ext_config()))
             if not self._authorized():
                 return self._send(403, "text/plain", "Forbidden")
-            path = self.path.split("?")[0]
             length = min(int(self.headers.get("Content-Length") or 0), 64 * 1024)
             raw = self.rfile.read(length) if length else b""
             try:
@@ -1241,6 +1674,16 @@ def main(argv):
             return cmd_guard()
         cmd_daemon()
         return 0
+    if cmd in ("apt-hook", "pacman-hook"):
+        # Run by apt / pacman before installing packages: refuses unauthorized browsers while protection is on.
+        DATA_DIR = DEFAULT_DATA_DIR
+        try:
+            s = load_settings()
+            active = s.active(now_ms()) and s.blockOtherBrowsers
+        except Exception:
+            active = True
+        hook = installguard.apt_hook if cmd == "apt-hook" else installguard.pacman_hook
+        return hook(sys.stdin.read(), active)
     if cmd == "demo":   # control page with simulated guards (for testing)
         LOG_TO_CONSOLE = True
         cmd_daemon(simulate=True, seconds=float(argv[2]) if len(argv) > 2 else None)
@@ -1265,6 +1708,7 @@ def main(argv):
         DnsGuard().enforce(False, False, report)
         PolicyGuard().enforce(False, [], False, report)
         HostsGuard([]).enforce(False, load_settings(), False, report)
+        enforce_install_hooks(False, False, report)
         print("\n".join(report))
         return 0
     print(__doc__)

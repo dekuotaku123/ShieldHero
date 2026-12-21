@@ -134,9 +134,13 @@ def phase1():
     say("== install")
     with open("/etc/hosts") as f:
         v.ORIGINAL_HOSTS = f.read()
+    sh("DEBIAN_FRONTEND=noninteractive dpkg --configure -a 2>&1", timeout=1200)   # leftovers in the VM image
+    t0 = time.time()
     code, out = sh("sh '%s/install.sh'" % SRC, timeout=180)
     check("install.sh", code == 0, out.splitlines()[-1] if out else "")
-    time.sleep(5)
+    locked = wait_for(lambda: sh("nft list table inet shieldhero")[0] == 0, 30, 0.5)
+    check("DNS lock loaded within 15 s of install", locked and time.time() - t0 < 15, "%.1f s" % (time.time() - t0))
+    time.sleep(2)
     check("service active", active())
     with open("/etc/nsswitch.conf") as f:
         nss_orig = f.read()
@@ -311,6 +315,69 @@ def phase1():
         check("about:policies screenshot taken", os.path.exists("/var/tmp/shff/policies.png"))
     else:
         say("   (no snap Firefox installed)")
+
+    say("== 19. local DNS filter, extension, install blocking")
+    token = open("/var/lib/shieldhero/ui-token").read().strip()
+    check("nft sends DNS to the local filter", wait_for(
+        lambda: "127.0.0.1:5399" in sh("nft list table inet shieldhero")[1], 30))
+    api("/api/do/add", {"domain": "example.org"}, token)   # Cloudflare Family would not block this one
+    check("subdomain of an own site blocked (via 8.8.8.8)", wait_for(
+        lambda: dns_a("8.8.8.8", "sub%d.example.org" % random.randint(1, 10 ** 6)) == ["0.0.0.0"], 25))
+    try:
+        ips = dns_a("8.8.8.8", "example.com")
+        check("normal names still resolve", bool(ips) and "0.0.0.0" not in ips, ips)
+    except OSError as e:
+        check("normal names still resolve", False, e)
+    code, out = sh("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47613/ext/update.xml")
+    check("extension update manifest served", out.strip("'") == "200", out)
+    pol = json.load(open("/etc/brave/policies/managed/shieldhero.json"))
+    check("extension force-installed by policy", bool(pol.get("ExtensionInstallForcelist")), pol.get("ExtensionInstallForcelist"))
+    code, out = sh("rm -f /etc/apt/apt.conf.d/05shieldhero")
+    check("apt hook cannot be deleted", os.path.exists("/etc/apt/apt.conf.d/05shieldhero"), out[:80])
+    code, out = sh("DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y tor 2>&1", timeout=400)
+    check("apt refuses to install tor", code != 0 and "blocked" in out
+          and sh("dpkg-query -W -f='${Status}' tor")[1].find("install ok installed") < 0, out.splitlines()[-1:] if out else "")
+    sh("rm -rf /var/tmp/shdeb && mkdir -p /var/tmp/shdeb && cd /var/tmp/shdeb && apt-get download tor 2>&1", timeout=300)
+    code, out = sh("dpkg -i --force-depends /var/tmp/shdeb/tor_*.deb 2>&1")
+    say("   dpkg -i tor: exit %d" % code)
+    check("tor installed with dpkg -i is removed again", wait_for(
+        lambda: "install ok installed" not in sh("dpkg-query -W -f='${Status}' tor")[1], 90, 3))
+    chrome = next((b for b in ("/opt/google/chrome/chrome", "/opt/brave.com/brave/brave") if os.path.exists(b)), None)
+    if chrome:
+        say("   browser used: " + chrome)
+        user = os.environ.get("SUDO_USER") or "nobody"
+        base = ["runuser", "-u", user, "--", chrome, "--headless=new", "--no-first-run"]
+        bad = subprocess.Popen(base + ["--user-data-dir=/var/tmp/shc1", "--disable-extensions", "about:blank"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        good = subprocess.Popen(base + ["--user-data-dir=/var/tmp/shc2", "--remote-debugging-port=9333", "about:blank"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        check("browser checks in with the extension", wait_for(
+            lambda: json.loads(api("/api/status", token=token)[1])["extension"]["browsersCheckedIn"] > 0, 120, 3))
+        closed = wait_for(lambda: bad.poll() is not None, 200, 3)
+        check("browser without the extension is closed", closed, bad.poll())
+        check("browser with the extension keeps running", good.poll() is None, good.poll())
+        kills = [l for l in open("/var/lib/shieldhero/events.log") if "extension was not running" in l]
+        check("only the browser without the extension was closed (no helper/zygote kills)", len(kills) == 1, kills)
+        tabs = {}
+        for name, url in (("keyword search", "https://duckduckgo.com/?q=porn+videos"),
+                          ("own blocked site", "https://sub.example.org/")):
+            try:
+                req = urllib.request.Request("http://127.0.0.1:9333/json/new?" + url, method="PUT")
+                tabs[name] = json.loads(urllib.request.urlopen(req, timeout=10).read())["id"]
+            except Exception as e:
+                say("   could not open %s tab: %s" % (name, e))
+        time.sleep(12)
+        try:
+            listed = {x["id"]: x["url"] for x in json.loads(urllib.request.urlopen("http://127.0.0.1:9333/json/list", timeout=10).read())}
+        except Exception as e:
+            listed = {}
+            say("   could not list tabs: %s" % e)
+        for name, tid in tabs.items():
+            u = listed.get(tid, "")
+            check("extension blocks the %s" % name, u.startswith("chrome-extension://") and "blocked.html" in u, u[:120])
+        good.kill()
+    else:
+        say("   (no Chrome or Brave in this VM: extension check-in not tested)")
 
     closed = [l for l in open("/var/lib/shieldhero/events.log") if "Closed blocked program" in l]
     say("   programs ShieldHero closed: %s" % sorted({l.split(": ", 1)[1].strip() for l in closed}))

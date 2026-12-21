@@ -4,6 +4,7 @@ set -e
 [ "$(id -u)" = 0 ] || { echo "Run as root: sudo ./install.sh"; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required"; exit 1; }
 command -v nft >/dev/null || echo "Warning: nftables (nft) not found; the DNS lock needs it (e.g. sudo apt install nftables)."
+command -v openssl >/dev/null || echo "Warning: openssl not found; the browser extension needs it to be signed (e.g. sudo apt install openssl)."
 SRC=$(cd "$(dirname "$0")" && pwd)
 DEST=/opt/shieldhero
 
@@ -20,10 +21,16 @@ for f in shieldhero.service shieldhero-watchdog.service shieldhero-watchdog.time
     [ -d /etc/systemd/system/$f.d ] && chattr -R -i /etc/systemd/system/$f.d 2>/dev/null || true
 done
 
+for f in /etc/apt/apt.conf.d/05shieldhero /etc/pacman.d/hooks/00-shieldhero.hook; do
+    [ -e "$f" ] && chattr -i "$f" 2>/dev/null || true
+done
+
+rm -rf "$DEST/extension"
 mkdir -p "$DEST/shieldhero" "$DEST/ui" "$DEST/data" /var/lib/shieldhero
-cp "$SRC/shieldhero/shieldhero.py" "$DEST/shieldhero/"
+cp "$SRC"/shieldhero/*.py "$DEST/shieldhero/"
+cp -r "$SRC/extension" "$DEST/extension"
 cp "$SRC/ui/index.html" "$SRC/ui/icon.svg" "$DEST/ui/"
-cp "$SRC/data/adult-domains.txt" "$DEST/data/"
+cp "$SRC/data/adult-domains.txt" "$SRC/data/adult-keywords.txt" "$DEST/data/"
 cp "$SRC/uninstall.sh" "$DEST/"
 chmod 755 "$DEST/shieldhero/shieldhero.py" "$DEST/uninstall.sh"
 chmod 755 /var/lib/shieldhero

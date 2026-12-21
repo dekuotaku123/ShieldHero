@@ -183,6 +183,71 @@ class EdgeCaseTest(unittest.TestCase):
         self.assertEqual(r.count("ct original proto-dst 53"), 4)
         self.assertIn("th dport 53 ip daddr != @family4 ip daddr != 127.0.0.0/8 reject", r)
 
+    def test_ruleset_with_local_filter(self):
+        r = sh.DnsGuard.ruleset(True, True)
+        self.assertIn("dnat ip to 127.0.0.1:%d" % sh.DNS_FILTER_PORT, r)
+        self.assertIn("dnat ip6 to [::1]:%d" % sh.DNS_FILTER_PORT, r)
+        # the filter's own (marked) queries to the family resolver must not loop back to it
+        self.assertLess(r.index("meta mark 0x5348 ip daddr @family4 return"), r.index("dnat ip to 127.0.0.1"))
+        self.assertNotIn("dnat ip to 1.1.1.3", r.split("chain dns_forward")[0])
+        r = sh.DnsGuard.ruleset(True, False)   # IPv6 filter down: IPv6 DNS goes straight to the family resolver
+        self.assertIn("dnat ip6 to %s" % sh.FAMILY_V6[0], r)
+
+    def test_extension_policy(self):
+        self.assertNotIn("ExtensionInstallForcelist", sh.chromium_policy("Chrome", []))
+        p = sh.chromium_policy("Edge", [], "a" * 32)
+        self.assertEqual(p["ExtensionInstallForcelist"], ["a" * 32 + ";" + sh.EXT_UPDATE_URL])
+        self.assertEqual(p["ExtensionSettings"]["a" * 32]["installation_mode"], "force_installed")
+        self.assertEqual(p["DeveloperToolsAvailability"], 1)
+        self.assertEqual(p["ExtensionDeveloperModeSettings"], 1)
+        self.assertEqual(p["IncognitoModeAvailability"], 1)
+        self.assertEqual(p["InPrivateModeAvailability"], 1)
+
+    def test_browser_without_extension_is_closed(self):
+        g = sh.BrowserGuard()
+        stats = {100: (1, 5000), 200: (1, 6000), 300: (1, 7000)}
+        killed = []
+        orig = (sh.proc_stat, sh.seconds_since_boot, sh.instance_root, sh.proc_exe, os.kill, sh.is_helper_process)
+        sh.is_helper_process = lambda pid: False
+        sh.proc_stat = lambda pid: stats.get(int(pid))
+        sh.seconds_since_boot = lambda ticks: 10_000.0
+        sh.instance_root = lambda pid: int(pid)
+        sh.proc_exe = lambda pid: "/opt/google/chrome/chrome"
+        os.kill = lambda pid, sig: killed.append(pid)
+        try:
+            for root in stats:
+                g.roots[root] = ("/opt/google/chrome/chrome", stats[root][1])
+            g.set_require(True)
+            g.check_extension(False, [])
+            self.assertEqual(killed, [])                      # just switched on: grace period
+            g.since -= g.GRACE_SECONDS + 1
+            g.note_hello(100)                                 # extension checked in
+            g.hellos[200] = (6000, sh.time.monotonic() - g.STALE_SECONDS - 1)   # went quiet
+            g.check_extension(False, [])
+            self.assertEqual(sorted(killed), [200, 300])
+            killed.clear()
+            stats[100] = (1, 9999)                            # pid reused by a new process
+            g.roots[100] = ("/opt/google/chrome/chrome", 9999)
+            g.check_extension(False, [])
+            self.assertEqual(killed, [100])
+        finally:
+            sh.proc_stat, sh.seconds_since_boot, sh.instance_root, sh.proc_exe, os.kill, sh.is_helper_process = orig
+
+    def test_sandboxed_zygote_belongs_to_its_browser(self):
+        # brave(10) -> chrome-sandbox(11) -> brave zygote(12) -> brave zygote(13); parent of 10 is a shell (9)
+        parents = {10: 9, 11: 10, 12: 11, 13: 12, 9: 1}
+        exes = {9: "/usr/bin/bash", 10: "/opt/brave.com/brave/brave", 11: "/opt/brave.com/brave/chrome-sandbox",
+                12: "/opt/brave.com/brave/brave", 13: "/opt/brave.com/brave/brave"}
+        orig = (sh.proc_stat, sh.proc_exe)
+        sh.proc_stat = lambda pid: (parents[int(pid)], 100) if int(pid) in parents else None
+        sh.proc_exe = lambda pid: exes.get(int(pid))
+        try:
+            self.assertEqual(sh.instance_root(13), 10)
+            self.assertEqual(sh.instance_root(12), 10)
+            self.assertEqual(sh.instance_root(10), 10)
+        finally:
+            sh.proc_stat, sh.proc_exe = orig
+
     def test_tunnels_are_blocked(self):
         for name in ("tor", "dnscrypt-proxy", "warp-svc", "cloudflared"):
             self.assertEqual(sh.classify("/usr/bin/" + name, SCRATCH), "unmanaged")
@@ -208,10 +273,11 @@ class NftTest(unittest.TestCase):
             if not shutil.which("unshare"):
                 self.skipTest("needs root or unshare")
             cmd = ["unshare", "-rn"] + cmd
-        r = subprocess.run(cmd, input=sh.DnsGuard.ruleset(), capture_output=True, text=True)
-        if r.returncode and "Operation not permitted" in r.stderr:
-            self.skipTest("user namespaces not allowed here")
-        self.assertEqual(r.returncode, 0, r.stderr)
+        for args in ((), (True, False), (True, True)):
+            r = subprocess.run(cmd, input=sh.DnsGuard.ruleset(*args), capture_output=True, text=True)
+            if r.returncode and "Operation not permitted" in r.stderr:
+                self.skipTest("user namespaces not allowed here")
+            self.assertEqual(r.returncode, 0, r.stderr)
 
 
 def tearDownModule():
