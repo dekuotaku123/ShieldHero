@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using Microsoft.Win32;
 
@@ -34,6 +36,7 @@ namespace ShieldHeroPC
             Policies(root);
             Browsers(testDir);
             Pause();
+            Server();
             Console.WriteLine(passed + " passed, " + failed + " failed");
             return failed == 0 ? 0 : 1;
         }
@@ -72,7 +75,7 @@ namespace ShieldHeroPC
             hkcu.DeleteSubKeyTree(root, false);
             using (var k = hkcu.CreateSubKey(root + @"\SOFTWARE\Policies\Google\Chrome")) k.SetValue("HomepageLocation", "https://example.org");
             var guard = new PolicyGuard();
-            guard.Enforce(true, new List<string> { "my-test-site.com" }, false, null);
+            guard.Enforce(true, new List<string> { "my-test-site.com" }, "abcdefghijklmnopabcdefghijklmnop", null, false, null);
             Func<string, string, object> get = (key, name) => { using (var k = hkcu.OpenSubKey(root + @"\SOFTWARE\Policies\" + key)) return k == null ? null : k.GetValue(name); };
             Check(Equals(get(@"Google\Chrome", "IncognitoModeAvailability"), 1) && Equals(get(@"Google\Chrome", "ForceGoogleSafeSearch"), 1), "policies: Chrome incognito off + SafeSearch");
             Check(Equals(get(@"Google\Chrome", "DnsOverHttpsMode"), "off") && Equals(get(@"BraveSoftware\Brave", "DnsOverHttpsMode"), "off"), "policies: browser secure DNS locked off");
@@ -81,18 +84,20 @@ namespace ShieldHeroPC
             Check(Equals(get(@"Mozilla\Firefox", "DisablePrivateBrowsing"), 1) && Equals(get(@"Mozilla\Firefox\DNSOverHTTPS", "Locked"), 1) && Equals(get(@"Mozilla\Firefox\DNSOverHTTPS", "Enabled"), 0), "policies: Firefox private browsing + DoH locked off");
             Check(Equals(get(@"Google\Chrome\URLBlocklist", "1"), "my-test-site.com"), "policies: Chrome URL block list");
             Check(Equals(get(@"Mozilla\Firefox\WebsiteFilter\Block", "2"), "*://*.my-test-site.com/*"), "policies: Firefox website filter");
+            Check(Convert.ToString(get(@"Google\Chrome\ExtensionInstallForcelist", "1")).StartsWith("abcdefghijklmnopabcdefghijklmnop;http://127.0.0.1:"), "policies: extension force-installed");
 
             var report = new List<string>();
-            guard.Enforce(true, new List<string> { "my-test-site.com" }, false, report);
+            guard.Enforce(true, new List<string> { "my-test-site.com" }, "abcdefghijklmnopabcdefghijklmnop", null, false, report);
             Check(report.All(r => r.EndsWith(": ok")), "policies: second pass changes nothing");
             using (var k = hkcu.OpenSubKey(root + @"\SOFTWARE\Policies\Google\Chrome", true)) k.SetValue("IncognitoModeAvailability", 0, RegistryValueKind.DWord);
-            guard.Enforce(true, new List<string> { "my-test-site.com" }, false, null);
+            guard.Enforce(true, new List<string> { "my-test-site.com" }, "abcdefghijklmnopabcdefghijklmnop", null, false, null);
             Check(Equals(get(@"Google\Chrome", "IncognitoModeAvailability"), 1), "policies: tampering is repaired");
 
-            guard.Enforce(false, new List<string>(), false, null);
+            guard.Enforce(false, new List<string>(), null, null, false, null);
             Check(get(@"Google\Chrome", "IncognitoModeAvailability") == null && get(@"Google\Chrome\URLBlocklist", "1") == null, "policies: removal deletes our values");
             Check(Equals(get(@"Google\Chrome", "HomepageLocation"), "https://example.org"), "policies: other policies are left alone");
             Check(get(@"Mozilla\Firefox\DNSOverHTTPS", "Locked") == null, "policies: Firefox sub-keys removed");
+            Check(get(@"Google\Chrome\ExtensionInstallForcelist", "1") == null && get(@"Google\Chrome", "ExtensionSettings") == null, "policies: extension policies removed");
             hkcu.DeleteSubKeyTree(root, false);
         }
 
@@ -125,12 +130,114 @@ namespace ShieldHeroPC
             Check(opera.HasExited, "browsers: Opera closed");
             Check(fork.HasExited, "browsers: unknown Chromium fork closed");
             Check(tor.HasExited, "browsers: Tor Browser closed");
-            Check(!chrome.HasExited, "browsers: Chrome (policy-managed) keeps running");
+            Check(chrome.HasExited, "browsers: unsigned chrome.exe in the Chrome folder closed");
             Check(!cefApp.HasExited, "browsers: app with embedded browser keeps running");
             Check(!plain.HasExited, "browsers: normal program keeps running");
             foreach (var p in new[] { opera, fork, tor, chrome, cefApp, plain }) { try { if (!p.HasExited) p.Kill(); p.WaitForExit(3000); } catch { } }
             Thread.Sleep(300);
+            CheckIn(dir, self);
             try { Directory.Delete(dir, true); } catch { }
+        }
+
+        /// <summary>
+        /// The extension check-in rule end to end: two fake Chrome instances (signature check off), each with a child
+        /// process holding a TCP connection. Only the first "checks in"; the second must be closed with its child.
+        /// </summary>
+        static void CheckIn(string dir, string self)
+        {
+            var exe = Path.Combine(dir, @"Google\Chrome\Application\chrome.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(exe));
+            File.Copy(self, exe, true);
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            Func<Process> start = () => Process.Start(new ProcessStartInfo(exe, "--fake-browser " + port) { UseShellExecute = false, CreateNoWindow = true });
+            var good = start();
+            var goodConn = listener.AcceptTcpClient();
+            var bad = start();
+            var badConn = listener.AcceptTcpClient();
+            BrowserGuard.VerifySignatures = false;
+            try
+            {
+                using (var guard = new BrowserGuard())
+                {
+                    guard.Active = true;
+                    guard.GraceMs = 0;
+                    guard.SetRequire(new[] { "Chrome" });
+                    int owner = WinProc.TcpOwnerPid(((IPEndPoint)goodConn.Client.RemoteEndPoint).Port, port);
+                    Check(owner > 0 && owner != good.Id, "check-in: connection owned by the child process");
+                    Check(BrowserGuard.MainProcess(owner, WinProc.ParentMap()) == good.Id, "check-in: child maps to its browser main process");
+                    Check(guard.NoteHello(owner) != null, "check-in: hello accepted");
+                    var badChild = WinProc.TcpOwnerPid(((IPEndPoint)badConn.Client.RemoteEndPoint).Port, port);
+                    var report = new List<string>();
+                    guard.CheckExtension(true, report);
+                    Check(report.Any(r => r.Contains("pid " + good.Id + "): extension running")) && report.Any(r => r.Contains("pid " + bad.Id + "): no extension, WOULD close")), "check-in: dry run reports both");
+                    Check(!bad.HasExited, "check-in: dry run closes nothing");
+                    guard.CheckExtension(false, null);
+                    Thread.Sleep(800);
+                    Check(bad.HasExited && !ProcessAlive(badChild), "check-in: browser without the extension closed with its child");
+                    Check(!good.HasExited, "check-in: browser with the extension keeps running");
+                    Check(guard.CheckedIn().ContainsKey("Chrome"), "check-in: status counts the checked-in browser");
+                    guard.StaleMs = 0;
+                    guard.CheckExtension(false, null);
+                    Thread.Sleep(800);
+                    Check(good.HasExited, "check-in: browser closed once its check-ins stop");
+                }
+            }
+            finally
+            {
+                BrowserGuard.VerifySignatures = true;
+                foreach (var p in new[] { good, bad }) { try { if (!p.HasExited) p.Kill(); p.WaitForExit(3000); } catch { } }
+                goodConn.Close(); badConn.Close(); listener.Stop();
+                foreach (var p in Process.GetProcessesByName("chrome"))
+                    try { if (string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) p.Kill(); } catch { }
+                Thread.Sleep(300);
+            }
+        }
+
+        static bool ProcessAlive(int pid)
+        {
+            try { using (var p = Process.GetProcessById(pid)) return !p.HasExited; } catch { return false; }
+        }
+
+        /// <summary>The extension's HTTP routes on a real listener (guards simulated; extension packed into SHIELDHERO_DATA).</summary>
+        static void Server()
+        {
+            var shield = new Shield { Simulate = true };
+            Check(shield.Ext.Prepare() && shield.Ext.Id.Length == 32, "server: extension packed");
+            ControlServer server;
+            try { server = new ControlServer(shield); server.Start(); }
+            catch (Exception e) { Check(false, "server: listener started (" + e.Message + ")"); return; }
+            var id = shield.Ext.Id;
+            Func<string, string, string, Tuple<int, byte[]>> call = (method, path, origin) =>
+            {
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + ControlServer.Port + path);
+                req.Method = method;
+                req.Proxy = null;
+                if (origin != null) req.Headers["Origin"] = origin;
+                if (method == "POST") { req.ContentType = "application/json"; var b = System.Text.Encoding.UTF8.GetBytes("{}"); req.ContentLength = b.Length; using (var st = req.GetRequestStream()) st.Write(b, 0, b.Length); }
+                try
+                {
+                    using (var res = (HttpWebResponse)req.GetResponse())
+                    using (var ms = new MemoryStream()) { res.GetResponseStream().CopyTo(ms); return Tuple.Create((int)res.StatusCode, ms.ToArray()); }
+                }
+                catch (WebException e) { var r = e.Response as HttpWebResponse; return Tuple.Create(r == null ? 0 : (int)r.StatusCode, new byte[0]); }
+            };
+            try
+            {
+                var xml = call("GET", "/ext/update.xml", null);
+                Check(xml.Item1 == 200 && System.Text.Encoding.UTF8.GetString(xml.Item2).Contains("appid=\"" + id + "\""), "server: update manifest names the extension");
+                var crx = call("GET", "/ext/shieldhero.crx", null);
+                Check(crx.Item1 == 200 && crx.Item2.Length > 1000 && System.Text.Encoding.ASCII.GetString(crx.Item2, 0, 4) == "Cr24", "server: serves the signed extension");
+                var hello = call("POST", "/ext/hello", "chrome-extension://" + id);
+                var body = System.Text.Encoding.UTF8.GetString(hello.Item2);
+                Check(hello.Item1 == 200 && body.Contains("\"keywords\"") && body.Contains("\"active\":true"), "server: hello from our extension gets the config");
+                Check(call("POST", "/ext/hello", "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").Item1 == 403, "server: hello from another extension refused");
+                Check(call("POST", "/ext/hello", "https://evil.example").Item1 == 403, "server: hello from a web page refused");
+                Check(call("POST", "/ext/hello", null).Item1 == 403, "server: hello without Origin refused");
+                Check(call("GET", "/api/status", null).Item1 == 403, "server: control API still needs the token");
+            }
+            finally { server.Dispose(); shield.Dispose(); }
         }
 
         static void Pause()

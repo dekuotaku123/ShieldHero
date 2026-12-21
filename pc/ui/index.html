@@ -5,83 +5,106 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShieldHero PC</title>
 <style>
+  /* Neo-brutalist: cream board, thick black outlines, hard offset shadows, vivid flat colours. */
   :root {
-    --board: #ECEBE8; --tile: #fff; --ink: #111114; --muted: #6b6878; --line: rgba(17,17,20,.12);
-    --lav: #B9A6F7; --orange: #FDB45C; --pink: #F57BCD; --blue: #8E9CF4; --mint: #A6E7BD;
-    --lime: #D3E38A; --yellow: #FFD25E; --stone: #DDDCD5; --coral: #F4654F; --accent: #F2401D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --board: #0A0A0C; --tile: #1C1C21; --ink: #F4F3EF; --muted: #A8A6B3; --line: rgba(244,243,239,.14); --accent: #FF5A3C; }
+    color-scheme: light;
+    --board: #FDF3E3; --tile: #fff; --ink: #121212; --muted: #4a4a55;
+    --red: #FF6B6B; --purple: #9B87F5; --teal: #4ECDC4; --yellow: #FFD93D; --pink: #FFC2C2;
+    --blue: #74B9FF; --green: #7BD389; --orange: #FFA94D; --stone: #E9E2D4;
+    --bw: 2.5px; --shadow: 4px 4px 0 var(--ink); --r: 12px;
+    --accent: var(--red);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--board); color: var(--ink); font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 24px 60px; }
+  body { margin: 0; background: var(--board); color: var(--ink); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .wrap { position: relative; max-width: 980px; margin: 0 auto; padding: 30px 24px 70px; }
   h1, h2, h3, .big { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.02em; margin: 0; }
-  h1 { font-size: 40px; font-weight: 800; }
-  h2 { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 30px 4px 12px; }
-  h2::after { content: "↗"; margin-left: auto; font-size: 18px; }
-  .top { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
-  .badge { width: 52px; height: 52px; border-radius: 50%; background: #111114; display: grid; place-items: center; flex: none; }
+  h1 { font-size: 38px; font-weight: 800; }
+  h2 { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 10px; margin: 34px 2px 14px; }
+  h2::before { content: ""; width: 14px; height: 14px; background: var(--yellow); border: var(--bw) solid var(--ink); transform: rotate(45deg); flex: none; }
+  h2:nth-of-type(2n)::before { background: var(--teal); }
+  h2:nth-of-type(3n)::before { background: var(--purple); }
+  .top { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+  .badge { width: 56px; height: 56px; border-radius: var(--r); background: var(--red); border: var(--bw) solid var(--ink); box-shadow: var(--shadow); display: grid; place-items: center; flex: none; }
   .sub { color: var(--muted); }
-  .grid { display: grid; gap: 14px; }
+  .grid { display: grid; gap: 18px; }
   .g-hero { grid-template-columns: 1.6fr 1fr; }
   .g3 { grid-template-columns: repeat(3, 1fr); }
   @media (max-width: 760px) { .g-hero, .g3 { grid-template-columns: 1fr; } }
-  .card { border-radius: 30px; padding: 22px; background: var(--tile); }
-  .hero { background: var(--lav); color: #111114; position: relative; overflow: hidden; min-height: 250px; }
-  .hero.off { background: var(--stone); }
-  .hero .big { font-size: 44px; font-weight: 800; line-height: 1.05; margin: 6px 0 8px; }
-  .hero .flower { position: absolute; right: -10px; top: 18px; width: 170px; height: 170px; }
-  .hero p { max-width: 60%; margin: 0; opacity: .75; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .card { border-radius: var(--r); padding: 22px; background: var(--tile); border: var(--bw) solid var(--ink); box-shadow: var(--shadow); }
+  .hero { background: var(--purple); position: relative; overflow: hidden; min-height: 250px; }
+  .hero.off { background: var(--pink); }
+  .hero .big { font-size: 46px; font-weight: 800; line-height: 1.02; margin: 8px 0 10px; }
+  .hero .tileicon { position: absolute; right: 22px; top: 22px; width: 84px; height: 84px; border-radius: var(--r); background: var(--yellow); border: var(--bw) solid var(--ink); box-shadow: var(--shadow); display: grid; place-items: center; transform: rotate(6deg); }
+  .hero.off .tileicon { background: var(--tile); transform: rotate(-6deg); }
+  .hero p { max-width: 62%; margin: 0; font-weight: 500; }
+  .hero .sub { color: var(--ink) !important; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .hero .row { position: absolute; left: 22px; right: 22px; bottom: 22px; }
-  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; }
-  .b-ink { background: #111114; color: #fff; }
-  .b-soft { background: rgba(255,255,255,.75); color: #111114; }
-  .b-accent { background: var(--accent); color: #fff; }
-  .b-line { background: transparent; color: var(--ink); border: 1px solid var(--line); }
-  button:disabled { opacity: .45; cursor: default; }
-  .ink { background: var(--ink); color: var(--board); }
-  .ink .sub { color: inherit; opacity: .65; }
-  .stat .label { font-weight: 600; font-size: 14px; }
-  .stat .val { font-size: 40px; font-weight: 800; margin-top: 18px; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--accent); margin-right: 6px; }
-  .toggle { display: flex; align-items: center; gap: 14px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
+  button {
+    font: inherit; font-weight: 700; color: var(--ink); background: var(--tile);
+    border: var(--bw) solid var(--ink); border-radius: 10px; padding: 8px 16px; cursor: pointer;
+    box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s;
+  }
+  button:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+  button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+  .b-ink { background: var(--yellow); }
+  .b-soft { background: var(--tile); }
+  .b-accent { background: var(--red); }
+  .b-line { background: var(--tile); }
+  button:disabled { opacity: .5; cursor: default; transform: none; }
+  .ink { background: var(--yellow); }
+  .stat .label { font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+  .stat .val { font-size: 44px; font-weight: 800; margin-top: 14px; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+  .g3 .card:nth-child(1) { background: var(--teal); }
+  .g3 .card:nth-child(2) { background: var(--pink); }
+  .g3 .card:nth-child(3) { background: var(--blue); }
+  .g3 .card .sub { color: var(--ink); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--green); border: 2px solid var(--ink); margin-right: 6px; vertical-align: -1px; }
+  .toggle { display: flex; align-items: center; gap: 14px; padding: 14px 2px; border-bottom: 2px dashed rgba(18,18,18,.25); }
   .toggle:last-child { border-bottom: 0; }
   .toggle div { flex: 1; }
-  .switch { width: 52px; height: 30px; border-radius: 999px; background: var(--line); position: relative; flex: none; cursor: pointer; border: 0; padding: 0; }
-  .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
-  .switch.on { background: var(--accent); }
-  .switch.on::after { left: 26px; }
-  .sites { display: grid; gap: 10px; }
-  .site { display: flex; align-items: center; gap: 10px; border-radius: 24px; padding: 12px 12px 12px 18px; color: #111114; }
+  .switch { width: 58px; height: 32px; border-radius: 999px; background: var(--stone); position: relative; flex: none; padding: 0; box-shadow: 2px 2px 0 var(--ink); }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 21px; height: 21px; border-radius: 50%; background: var(--tile); border: var(--bw) solid var(--ink); transition: left .15s; }
+  .switch.on { background: var(--teal); }
+  .switch.on::after { left: 28px; }
+  .switch:hover, .switch:active { transform: none; box-shadow: 2px 2px 0 var(--ink); }
+  .sites { display: grid; gap: 12px; }
+  .site { display: flex; align-items: center; gap: 10px; border-radius: var(--r); padding: 10px 10px 10px 18px; border: var(--bw) solid var(--ink); box-shadow: var(--shadow); }
   .site b { flex: 1; font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
-  .round { width: 40px; height: 40px; border-radius: 50%; background: #111114; color: #fff; display: grid; place-items: center; padding: 0; font-size: 18px; }
-  input, textarea, select { font: inherit; color: var(--ink); background: var(--tile); border: 1px solid var(--line); border-radius: 999px; padding: 11px 18px; outline: none; }
-  textarea { border-radius: 18px; width: 100%; min-height: 170px; resize: vertical; }
-  .add { display: flex; gap: 8px; margin-bottom: 12px; }
+  .round { width: 40px; height: 40px; border-radius: 10px; background: var(--tile); display: grid; place-items: center; padding: 0; font-size: 17px; }
+  input, textarea, select { font: inherit; color: var(--ink); background: var(--tile); border: var(--bw) solid var(--ink); border-radius: 10px; padding: 10px 14px; outline: none; box-shadow: 3px 3px 0 var(--ink); }
+  input:focus, textarea:focus, select:focus { background: #FFFBEA; }
+  textarea { width: 100%; min-height: 170px; resize: vertical; }
+  .add { display: flex; gap: 12px; margin-bottom: 16px; }
   .add input { flex: 1; }
-  .events { font: 12.5px/1.6 Consolas, monospace; color: var(--muted); max-height: 260px; overflow: auto; white-space: pre-wrap; }
-  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; place-items: center; padding: 20px; }
+  .events { font: 12.5px/1.65 Consolas, monospace; color: var(--ink); max-height: 260px; overflow: auto; white-space: pre-wrap; }
+  .modal { position: fixed; inset: 0; background: rgba(18,18,18,.45); display: none; place-items: center; padding: 20px; }
   .modal.show { display: grid; }
-  .sheet { background: var(--tile); border-radius: 30px; padding: 26px; max-width: 640px; width: 100%; }
-  .copy { background: var(--board); border-radius: 18px; padding: 14px 16px; white-space: pre-wrap; user-select: none; -webkit-user-select: none; margin: 12px 0; font-weight: 500; }
-  .err { color: var(--accent); min-height: 22px; margin-top: 6px; }
+  .sheet { background: var(--board); border: var(--bw) solid var(--ink); box-shadow: 8px 8px 0 var(--ink); border-radius: var(--r); padding: 26px; max-width: 640px; width: 100%; }
+  .copy { background: var(--yellow); border: var(--bw) solid var(--ink); border-radius: 10px; padding: 14px 16px; white-space: pre-wrap; user-select: none; -webkit-user-select: none; margin: 14px 0; font-weight: 600; }
+  .err { color: #C92A2A; font-weight: 700; min-height: 22px; margin-top: 8px; }
   .adapters { margin-top: 10px; font-size: 13px; }
-  .chip { display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.75); font-size: 13px; font-weight: 600; color: #111114; }
+  .chip { display: inline-block; padding: 3px 12px; border-radius: 999px; background: var(--tile); border: 2px solid var(--ink); font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+  /* Scattered shapes */
+  .deco { position: absolute; border: var(--bw) solid var(--ink); pointer-events: none; }
+  @media (max-width: 1100px) { .deco { display: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <span class="deco" style="left:-40px;top:120px;width:16px;height:16px;background:var(--teal);transform:rotate(45deg)"></span>
+  <span class="deco" style="right:-46px;top:60px;width:20px;height:20px;background:var(--red);border-radius:50%"></span>
+  <span class="deco" style="right:-40px;top:420px;width:16px;height:16px;background:var(--yellow)"></span>
+  <span class="deco" style="left:-48px;top:520px;width:22px;height:22px;background:var(--purple);border-radius:50%"></span>
   <div class="top">
-    <div class="badge"><svg width="30" height="30" viewBox="0 0 108 108"><path fill="#fff" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#111114"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#111114"/></svg></div>
+    <div class="badge"><svg width="32" height="32" viewBox="0 0 108 108"><path fill="#fff" stroke="#121212" stroke-width="5" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#111114"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#111114"/></svg></div>
     <div style="flex:1"><h1>ShieldHero PC</h1><div class="sub" id="today"></div></div>
   </div>
 
   <div class="grid g-hero">
     <div class="card hero" id="hero">
-      <svg class="flower" viewBox="0 0 100 100" aria-hidden="true"><g fill="#F08A24"><circle cx="50" cy="50" r="30"/><g id="petals"></g></g><path fill="#fff" d="M50 34c4 2.3 8 3.3 11.5 3.3v8.4c0 7.4-5.4 12.2-11.5 14.8-6.1-2.6-11.5-7.4-11.5-14.8v-8.4c3.5 0 7.5-1 11.5-3.3z"/></svg>
-      <div class="sub" style="color:#111114;opacity:.7;font-weight:600" id="heroLabel">Whole-PC shield</div>
+      <div class="tileicon" aria-hidden="true"><svg width="46" height="46" viewBox="0 0 108 108"><path fill="#fff" stroke="#121212" stroke-width="6" stroke-linejoin="round" d="M54 22c9 5 17.5 7.3 25.5 7.3v24C79.5 70 67.5 80.5 54 86 40.5 80.5 28.5 70 28.5 53.3v-24C36.5 29.3 45 27 54 22z"/><ellipse cx="46" cy="52" rx="4.4" ry="7.2" fill="#121212"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#121212"/></svg></div>
+      <div class="sub" style="font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:13px" id="heroLabel">Whole-PC shield</div>
       <div class="big" id="heroTitle">Loading…</div>
       <p id="heroText"></p>
       <div class="row" id="heroActions"></div>
@@ -109,6 +132,17 @@
     <div class="toggle"><div><b>Always on in browsers</b><div class="sub">SafeSearch (Google, Bing, DuckDuckGo), YouTube Restricted Mode, no incognito / InPrivate / guest windows, browser "secure DNS" locked off.</div></div><span class="chip">Locked</span></div>
   </div>
 
+  <h2>Browser extension</h2>
+  <div class="card">
+    <div class="toggle"><div><b>ShieldHero extension</b><div class="sub" id="extSub">Blocks your sites and adult words in pages. Load it once in each browser you use: open its extensions page, turn on Developer mode, click Load unpacked and pick the folder below. If it is removed or turned off, that browser is closed.</div><div style="margin-top:8px"><code id="extFolder" style="font:600 12.5px Consolas,monospace;background:var(--yellow);border:2px solid var(--ink);border-radius:8px;padding:3px 8px;user-select:all">–</code></div></div><span class="chip" id="extChip">–</span></div>
+    <div class="toggle"><div><b>Chrome Enterprise Core</b><div class="sub">Chrome only accepts our extension once it belongs to an organization. Create a free account at chromeenterprise.google, copy the enrollment token and paste it here.</div></div>
+      <div style="display:flex;gap:6px;align-items:center"><span class="chip" id="enrollChip">–</span><input id="enrollToken" placeholder="Enrollment token" style="width:170px"><button class="b-soft" id="enrollBtn">Save</button></div></div>
+    <div id="requireRows"></div>
+  </div>
+
+  <h2>Browsers on this PC</h2>
+  <div class="card"><div id="browserList"></div></div>
+
   <h2>Your blocklist</h2>
   <div class="add"><input id="newSite" placeholder="Add a website, e.g. example.com"><button class="b-ink" id="addBtn">＋ Add</button></div>
   <div class="sites" id="sites"></div>
@@ -134,17 +168,9 @@
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
-const colors = ['var(--lime)', 'var(--yellow)', 'var(--stone)', 'var(--coral)'];
+const colors = ['var(--yellow)', 'var(--teal)', 'var(--pink)', 'var(--purple)'];
 let state = null;
 
-(function petals() {
-  let g = '';
-  for (let i = 0; i < 12; i++) {
-    const a = i * Math.PI / 6, x = 50 + Math.cos(a) * 32, y = 50 + Math.sin(a) * 32;
-    g += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9"/>`;
-  }
-  $('petals').innerHTML = g;
-})();
 $('today').textContent = 'Today ' + new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 async function api(path, body) {
@@ -190,6 +216,38 @@ function render(s) {
     $('sites').appendChild(row);
   });
   $('events').textContent = s.events.join('\n');
+  const STATES = {
+    extension: ['Allowed · extension running', 'var(--teal)'],
+    'needs-extension': ['Allowed only with the extension', 'var(--yellow)'],
+    allowed: ['Allowed', 'var(--teal)'],
+    closed: ['Closed when it starts', 'var(--red)'],
+  };
+  const list = s.browsers || [];
+  $('browserList').innerHTML = list.length ? list.map(b => {
+    const [text, color] = STATES[b.state] || [b.state, 'var(--stone)'];
+    return `<div class="toggle"><div><b>${esc(b.name)}</b><div class="sub" style="font-size:12.5px;word-break:break-all">${esc(b.path)}</div></div>` +
+      `<span class="chip" style="background:${color}">${esc(text)}</span></div>`;
+  }).join('') : '<div class="sub">No browsers found yet.</div>';
+  $('extChip').textContent = s.extId ? 'Ready' : 'Not available';
+  $('extFolder').textContent = s.extFolder || '–';
+  if (!s.extId && s.extError) $('extSub').textContent = 'Could not prepare the extension: ' + s.extError;
+  $('enrollChip').textContent = s.chromeEnrolled ? 'Token set' : 'Not set';
+  $('requireRows').innerHTML = '';
+  ['Chrome', 'Brave', 'Edge', 'Firefox'].forEach(name => {
+    const on = (s.requireExtension || []).includes(name);
+    const n = (s.checkedIn || {})[name] || 0;
+    const row = document.createElement('div');
+    row.className = 'toggle';
+    row.innerHTML = name === 'Firefox'
+      ? `<div><b>Firefox: close it</b><div class="sub">Firefox only runs extensions signed by Mozilla, so it cannot run ours yet. On: Firefox is closed about 90 s after it starts.</div></div>`
+      : `<div><b>${name}: close it unless the extension is running</b><div class="sub">${n ? 'Open now, with the extension running.' : 'Not open with the extension right now.'} With this on, ${name} is closed about 90 s after it starts unless the extension is loaded and turned on.</div></div>`;
+    const sw = btn('', 'switch' + (on ? ' on' : ''), () => {
+      if (!on) act('setting', { key: name, value: true });
+      else challenge('Stop requiring the extension in ' + name, 'setting', { key: name, value: false });
+    });
+    row.appendChild(sw);
+    $('requireRows').appendChild(row);
+  });
 }
 
 function btn(label, cls, onClick) { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = onClick; return b; }
@@ -237,6 +295,13 @@ $('addBtn').onclick = async () => {
   const v = $('newSite').value.trim();
   if (!v) return;
   try { await act('add', { domain: v }); $('newSite').value = ''; } catch (e) { alert(e.message); }
+};
+$('enrollBtn').onclick = async () => {
+  const t = $('enrollToken').value.trim();
+  try {
+    if (t) { await act('enroll', { token: t }); $('enrollToken').value = ''; }
+    else if (state.chromeEnrolled) challenge('Remove the Chrome enrollment token', 'enroll', { token: '' });
+  } catch (e) { alert(e.message); }
 };
 $('newSite').addEventListener('keydown', e => { if (e.key === 'Enter') $('addBtn').click(); });
 

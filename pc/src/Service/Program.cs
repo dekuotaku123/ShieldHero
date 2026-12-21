@@ -61,7 +61,7 @@ namespace ShieldHeroPC
                     if (Store.Load().Enabled) { Console.WriteLine("Protection is still on. Turn it off in the ShieldHero PC app first (needs the typed challenge)."); return 2; }
                     var report = new List<string>();
                     new DnsGuard().Enforce(false, false, report);
-                    new PolicyGuard().Enforce(false, new List<string>(), false, report);
+                    new PolicyGuard().Enforce(false, new List<string>(), null, null, false, report);
                     new HostsGuard(new List<string>()).Enforce(false, Store.Load(), false, report);
                     new FirewallGuard().Enforce(false, false, report);
                     foreach (var line in report) Console.WriteLine(line);
@@ -80,10 +80,58 @@ namespace ShieldHeroPC
                     shield.Dispose();
                     return 0;
                 }
+                case "--test-extension":
+                {
+                    // Try the extension in your own browser without installing anything: guards only simulate,
+                    // the extension is loaded unpacked, and the check-in rule only reports what it WOULD close.
+                    if (Environment.GetEnvironmentVariable("SHIELDHERO_DATA") == null) { Console.WriteLine("Set SHIELDHERO_DATA to a scratch folder first."); return 3; }
+                    var testSettings = Store.Load();
+                    testSettings.RequireExtension = new List<string> { "Chrome", "Brave", "Edge" };
+                    Store.Save(testSettings);
+                    var shield = new Shield { Simulate = true };
+                    if (!shield.Ext.Prepare()) { Console.WriteLine("Could not pack the extension: " + shield.Ext.Error); return 1; }
+                    var unpacked = Path.Combine(Paths.DataDir, "unpacked-extension");   // test mode: not in the install folder
+                    shield.Ext.WriteUnpacked(unpacked);
+                    shield.Start();
+                    bool enforce = Array.IndexOf(args, "--enforce") > 0;
+                    if (enforce) { shield.Browsers.EnforceCheckIn = true; shield.Browsers.Start(); }   // closes unauthorized browsers too
+                    var server = new ControlServer(shield);
+                    server.Start();
+                    Console.WriteLine(enforce ? "ENFORCING: unauthorized browsers and browsers without the extension ARE closed." : "Report only: nothing is closed.");
+                    Console.WriteLine("Extension id: " + shield.Ext.Id);
+                    Console.WriteLine("Load unpacked from: " + unpacked);
+                    Console.WriteLine("Control page: http://127.0.0.1:" + ControlServer.Port + "/?t=" + ControlServer.EnsureToken());
+                    Console.WriteLine("Check-in report every 10 s. Ctrl+C to stop.");
+                    string last = null;
+                    while (true)
+                    {
+                        System.Threading.Thread.Sleep(10000);
+                        var report = new List<string>();
+                        shield.Browsers.CheckExtension(true, report);
+                        var text = string.Join("; ", report);
+                        if (text != last) { Log.Write("Check-in: " + (text.Length > 0 ? text : "no browsers open")); last = text; }
+                    }
+                }
                 case "--sleep":
                     // Helper for the integration test's fake browser programs.
                     System.Threading.Thread.Sleep(int.Parse(args[1]) * 1000);
                     return 0;
+                case "--fake-browser":
+                {
+                    // Integration test helper: a "browser main process" whose child ("--type=utility") holds a
+                    // TCP connection to the test's listener, like a browser's network process does.
+                    var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                        System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, "--fake-child " + args[1] + " --type=utility")
+                        { UseShellExecute = false, CreateNoWindow = true });
+                    System.Threading.Thread.Sleep(60000);
+                    try { child.Kill(); } catch { }
+                    return 0;
+                }
+                case "--fake-child":
+                {
+                    using (var c = new System.Net.Sockets.TcpClient("127.0.0.1", int.Parse(args[1]))) System.Threading.Thread.Sleep(60000);
+                    return 0;
+                }
                 case "--integration":
                     return IntegrationTest.Run();
                 case "--self-test":

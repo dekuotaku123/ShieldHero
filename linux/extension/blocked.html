@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Access Denied · ShieldHero</title>
+  <link rel="icon" href="icons/icon48.png">
+  <link rel="stylesheet" href="blocked.css">
+</head>
+<body>
+  <!-- Scattered shapes -->
+  <span class="shape sq" style="left:12%;top:16%;background:var(--teal)"></span>
+  <span class="shape dot" style="left:20%;top:9%;background:var(--red)"></span>
+  <span class="shape dot" style="left:24%;top:9%;background:var(--purple)"></span>
+  <span class="shape dot" style="left:28%;top:9%;background:var(--yellow)"></span>
+  <span class="shape dia" style="left:9%;top:68%;background:var(--yellow)"></span>
+  <span class="shape sq" style="left:84%;top:22%;background:var(--purple)"></span>
+  <span class="shape dot big" style="left:88%;top:70%;background:var(--pink)"></span>
+  <span class="shape dia" style="left:74%;top:86%;background:var(--teal)"></span>
+  <svg class="star" style="left:30%;top:80%" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l2.4 5.6 6.1.5-4.6 4 1.4 6-5.3-3.2-5.3 3.2 1.4-6-4.6-4 6.1-.5z"/></svg>
+  <svg class="star" style="left:70%;top:12%" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l2.4 5.6 6.1.5-4.6 4 1.4 6-5.3-3.2-5.3 3.2 1.4-6-4.6-4 6.1-.5z"/></svg>
+
+  <main class="card">
+    <div class="icon" aria-hidden="true">
+      <svg viewBox="0 0 108 108"><path class="sh" d="M54 20c9 5 17.5 7.3 25.5 7.3v24C79.5 68 67.5 78.5 54 84 40.5 78.5 28.5 68 28.5 51.3v-24C36.5 27.3 45 25 54 20z"/><path class="bar" d="M41 52h26"/></svg>
+    </div>
+    <h1>Access Denied</h1>
+    <p class="tagline">ShieldHero pulled the plug on this one.</p>
+    <div class="pills">
+      <span class="pill" id="reason" style="background:var(--yellow)">This site is on your block list.</span>
+    </div>
+    <p class="note">Take a breath. You set this up for a reason, and that was a good call.</p>
+    <div class="actions">
+      <button id="back" type="button" class="btn primary">← Go back</button>
+      <button id="home" type="button" class="btn">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5"/></svg>
+        New tab
+      </button>
+    </div>
+  </main>
+  <script src="blocked.js"></script>
+</body>
+</html>

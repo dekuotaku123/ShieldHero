@@ -17,6 +17,7 @@ namespace ShieldHeroPC
         readonly FirewallGuard firewall = new FirewallGuard();
         readonly HostsGuard hosts;
         public readonly BrowserGuard Browsers = new BrowserGuard();
+        public readonly ExtGuard Ext = new ExtGuard();
         public readonly List<string> BuiltIn;
         readonly object gate = new object();
         Timer timer;
@@ -66,13 +67,18 @@ namespace ShieldHeroPC
                 if (active && HostsGuard.RefreshSafeIps(s, now) && !dryRun) Store.Save(s);
 
                 dns.Enforce(active && s.LockDns, dryRun, report);
-                policies.Enforce(active, Blocked(s), dryRun, report);
+                bool extReady = dryRun ? Ext.Id != null : Ext.Prepare();   // a dry run writes nothing, not even the key
+                if (report != null) report.Add("Browser extension: " + (extReady ? "ready, id " + Ext.Id : (Ext.Error != null ? "not available (" + Ext.Error + ")" : "not packed yet (the service packs it when it runs)")));
+                policies.Enforce(active, Blocked(s), extReady ? Ext.Id : null, s.ChromeEnrollToken, dryRun, report);
                 hosts.Enforce(active, s, dryRun, report);
                 // Firewall checks spawn COM calls; every 2 minutes is plenty unless the state changed.
                 if (changed || dryRun || tickCount % 8 == 0) firewall.Enforce(active && s.LockDns, dryRun, report);
 
                 Browsers.Active = active && s.BlockOtherBrowsers;
+                Browsers.SetRequire(extReady ? s.RequireExtension : new List<string>());
+                if (changed && active && !dryRun) Browsers.ResetGrace();   // the extension is being reinstalled
                 if (dryRun || (changed && Browsers.Active)) Browsers.Sweep(dryRun, report);
+                if (dryRun) Browsers.CheckExtension(true, report);
                 if (!dryRun) { lastActive = active; tickCount++; }
             }
             catch (Exception e) { Log.Write("Enforcement error: " + e.Message); }
@@ -101,6 +107,20 @@ namespace ShieldHeroPC
                 { "lockDns", s.LockDns }, { "blockOtherBrowsers", s.BlockOtherBrowsers },
                 { "custom", s.CustomBlocked }, { "builtInCount", BuiltIn.Count }, { "adapters", adapters },
                 { "events", Log.Recent(40) }, { "challengeLines", s.ChallengeLines },
+                { "extId", Ext.Id }, { "extError", Ext.Error }, { "extFolder", ExtGuard.UnpackedDir }, { "requireExtension", s.RequireExtension },
+                { "chromeEnrolled", !string.IsNullOrEmpty(s.ChromeEnrollToken) }, { "checkedIn", Browsers.CheckedIn() }, { "browsers", Browsers.Inventory() },
+            };
+        }
+
+        /// <summary>What the browser extension needs. Nothing secret: the built-in keywords and your own sites.</summary>
+        public Dictionary<string, object> ExtConfig()
+        {
+            var s = settings;
+            bool active = s.Active(Now);
+            return new Dictionary<string, object>
+            {
+                { "active", active }, { "custom", active ? s.CustomBlocked : new List<string>() },
+                { "keywords", active ? Ext.Keywords : new List<string>() }, { "scanPages", active },
             };
         }
 
@@ -121,6 +141,9 @@ namespace ShieldHeroPC
             }
         }
 
+        /// <summary>Browsers that can be made to require our extension (Firefox would need a Mozilla-signed build).</summary>
+        public static readonly HashSet<string> RequirableBrowsers = new HashSet<string> { "Chrome", "Brave", "Edge", "Firefox" };
+
         public static string CleanDomain(string input)
         {
             var d = (input ?? "").Trim().ToLowerInvariant();
@@ -135,7 +158,7 @@ namespace ShieldHeroPC
         {
             Func<string, string> str = k => body != null && body.ContainsKey(k) && body[k] != null ? Convert.ToString(body[k]) : null;
             bool weakening = action == "pause" || action == "off" || action == "remove" ||
-                             (action == "setting" && str("value") == "False") || (action == "lines" && Convert.ToInt32(str("value") ?? "5") < settings.ChallengeLines);
+                             (action == "setting" && str("value") == "False") || (action == "enroll" && string.IsNullOrWhiteSpace(str("token"))) || (action == "lines" && Convert.ToInt32(str("value") ?? "5") < settings.ChallengeLines);
             if (weakening && !Passed(str("id"), str("answer"))) return "The typed text does not match. Try again.";
             var s = Store.Load();
             switch (action)
@@ -177,8 +200,21 @@ namespace ShieldHeroPC
                     bool v = str("value") == "True";
                     if (str("key") == "lockDns") s.LockDns = v;
                     else if (str("key") == "blockOtherBrowsers") s.BlockOtherBrowsers = v;
+                    else if (RequirableBrowsers.Contains(str("key") ?? ""))
+                    {
+                        s.RequireExtension.Remove(str("key"));
+                        if (v) s.RequireExtension.Add(str("key"));
+                    }
                     else return "Unknown setting";
                     Log.Write("Setting " + str("key") + " = " + v);
+                    break;
+                }
+                case "enroll":
+                {
+                    var t = (str("token") ?? "").Trim();
+                    if (t.Length > 0 && !Regex.IsMatch(t, @"^[A-Za-z0-9_\-]{8,200}$")) return "That does not look like an enrollment token.";
+                    s.ChromeEnrollToken = t.Length > 0 ? t : null;
+                    Log.Write(t.Length > 0 ? "Chrome Enterprise Core enrollment token set" : "Chrome enrollment token removed (challenge passed)");
                     break;
                 }
                 case "lines":

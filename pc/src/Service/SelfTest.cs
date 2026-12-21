@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using Microsoft.Win32;
 
 namespace ShieldHeroPC
 {
@@ -63,6 +65,7 @@ namespace ShieldHeroPC
                 }
                 return path;
             };
+            BrowserGuard.VerifySignatures = false;   // fake files below are not signed
             Check(BrowserGuard.Classify(make(@"Google\Chrome\Application\chrome.exe", new[] { @"131.0.1.2\chrome_elf.dll" })) == BrowserKind.Managed, "chrome managed");
             Check(BrowserGuard.Classify(make(@"BraveSoftware\Brave-Browser\Application\brave.exe", new[] { @"131.1.73.1\chrome_elf.dll" })) == BrowserKind.Managed, "brave managed");
             Check(BrowserGuard.Classify(make(@"Microsoft\Edge\Application\msedge.exe", new[] { @"131.0.2.1\msedge_elf.dll" })) == BrowserKind.Managed, "edge managed");
@@ -76,7 +79,84 @@ namespace ShieldHeroPC
             Check(BrowserGuard.Classify(make(@"Code\Code.exe", new[] { "ffmpeg.dll", "libEGL.dll" })) == BrowserKind.NotBrowser, "electron app allowed");
             Check(BrowserGuard.Classify(make(@"Microsoft\EdgeWebView\Application\131.0\msedgewebview2.exe", new[] { "msedge_elf.dll" })) == BrowserKind.NotBrowser, "webview allowed");
             Check(BrowserGuard.Classify(null) == BrowserKind.NotBrowser, "null path");
+            Check(BrowserGuard.Classify(make(@"Internet Explorer\iexplore.exe", new string[0])) == BrowserKind.Unmanaged, "internet explorer closed");
+            Check(BrowserGuard.Classify(make(@"Tools\TinyBrowser.exe", new string[0])) == BrowserKind.Unmanaged, "program named like a browser closed");
+            Check(!BrowserGuard.CallsItselfBrowser(@"C:\Program Files\BraveSoftware\Update\BraveBrowserUpdate.exe", @"c:\program files\bravesoftware\update\bravebrowserupdate.exe"), "allowed browsers' own helpers left alone");
+            Check(!BrowserGuard.CallsItselfBrowser(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"), "c:\\windows\\notepad.exe"), "ordinary program not a browser");
+            var oddBrowser = make(@"NewBrowser\nb.exe", new string[0]);
+            Check(BrowserGuard.Classify(oddBrowser) == BrowserKind.NotBrowser, "unregistered plain program allowed");
+            BrowserGuard.Registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { oddBrowser.ToUpperInvariant() };
+            Check(BrowserGuard.Classify(oddBrowser) == BrowserKind.Unmanaged, "browser registered with Windows is closed");
+            BrowserGuard.Registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pkg = Path.Combine(root, "StorePkg");
+            Directory.CreateDirectory(pkg);
+            File.WriteAllText(Path.Combine(pkg, "AppxManifest.xml"), "<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\" xmlns:uap=\"http://schemas.microsoft.com/appx/manifest/uap/windows10\"><Applications>" +
+                "<Application Id=\"App\" Executable=\"Fast Browser.exe\"><Extensions><uap:Extension Category=\"windows.protocol\"><uap:Protocol Name=\"https\"/></uap:Extension></Extensions></Application>" +
+                "<Application Id=\"Notes\" Executable=\"notes.exe\"><Extensions><uap:Extension Category=\"windows.protocol\"><uap:Protocol Name=\"notes\"/></uap:Extension></Extensions></Application>" +
+                "</Applications></Package>");
+            var handlers = BrowserGuard.ManifestLinkHandlers(pkg);
+            Check(handlers.Count == 1 && handlers[0] == Path.Combine(pkg, "Fast Browser.exe"), "store app that opens https links is a browser; other protocols are not");
+            BrowserGuard.VerifySignatures = true;
+            Check(BrowserGuard.Classify(make(@"Google\Chrome\Application\chrome.exe", new[] { @"131.0.1.2\chrome_elf.dll" })) == BrowserKind.Unmanaged, "unsigned chrome.exe in the Chrome folder is closed");
+            Check(BrowserGuard.BrowserName(@"C:\Program Files\Google\Chrome\Application\chrome.exe") == "Chrome" && BrowserGuard.BrowserName(@"C:\x\opera.exe") == null, "browser names");
             Directory.Delete(root, true);
+
+            // Chromium child processes vs the main browser process
+            Check(BrowserGuard.IsChildProcess("\"C:\\Chrome\\chrome.exe\" --type=renderer --lang=en"), "renderer is a child");
+            Check(!BrowserGuard.IsChildProcess("\"C:\\Chrome\\chrome.exe\" --profile-directory=Default"), "main has no --type");
+            Check(!BrowserGuard.IsChildProcess("chrome.exe \"http://x.test/?a=--type=renderer\""), "--type inside a URL does not count");
+            Check(!BrowserGuard.IsChildProcess("chrome.exe -- --type=renderer"), "--type after -- does not count");
+            Check(BrowserGuard.SplitArgs("a \"b c\" d").Length == 3, "argument split");
+            Check(BrowserGuard.IsChildProcess("\"C:\\Mozilla Firefox\\firefox.exe\" -contentproc --channel=1 -isForBrowser"), "firefox content process is a child");
+            Check(BrowserGuard.ExeFromCommand("\"C:\\Program Files\\Opera\\launcher.exe\" --flag") == @"C:\Program Files\Opera\launcher.exe", "command line exe (quoted)");
+            Check(BrowserGuard.ExeFromCommand(@"C:\Apps\Surf\surf.exe %1") == @"C:\Apps\Surf\surf.exe", "command line exe (unquoted)");
+
+            // Browser policies: extension force-install, enrollment, developer mode
+            var withExt = PolicyGuard.Browsers(new[] { "bad.test" }, "abcdefghijklmnopabcdefghijklmnop", "tok-123");
+            var chrome = withExt.First(b => b.Name == "Chrome");
+            Check(chrome.Lists["ExtensionInstallForcelist"][0] == "abcdefghijklmnopabcdefghijklmnop;" + ExtGuard.UpdateUrl, "chrome force-installs the extension");
+            Check(!chrome.Values.ContainsKey("ExtensionSettings") && chrome.Optional.Contains("ExtensionSettings"), "old ExtensionSettings policy is cleaned up");
+            Check(Convert.ToString(chrome.Values["CloudManagementEnrollmentToken"]) == "tok-123", "chrome enrollment token");
+            Check(!withExt.First(b => b.Name == "Brave").Values.ContainsKey("CloudManagementEnrollmentToken"), "enrollment is chrome only");
+            Check(withExt.Where(b => !b.Firefox).All(b => !b.Values.ContainsKey("ExtensionDeveloperModeSettings")), "developer mode allowed (unpacked extension)");
+            Check(withExt.Where(b => !b.Firefox).All(b => Convert.ToString(b.Values["ProxySettings"]).Contains("\"system\"")), "proxy locked to system settings");
+            Check(Equals(withExt.First(b => b.Firefox).SubKeys["Proxy"]["Locked"], 1), "firefox proxy locked");
+            Check(withExt.First(b => b.Name == "Edge").Values.ContainsKey("InPrivateModeAvailability") && !withExt.First(b => b.Name == "Edge").Values.ContainsKey("IncognitoModeAvailability"), "edge InPrivate policy");
+            Check(withExt.First(b => b.Firefox).Lists[@"WebsiteFilter\Block"].Contains("*://*.bad.test/*"), "firefox block patterns");
+            var noExt = PolicyGuard.Browsers(new string[0], null, null).First(b => b.Name == "Chrome");
+            Check(noExt.Lists["ExtensionInstallForcelist"].Count == 0 && !noExt.Values.ContainsKey("CloudManagementEnrollmentToken"), "no extension, no force-install");
+
+            // Policies written, rewritten without the extension, and removed (scratch key under HKCU)
+            const string testKey = @"Software\ShieldHeroPCSelfTest";
+            using (var hkcu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Default))
+            {
+                hkcu.DeleteSubKeyTree(testKey, false);
+                chrome.Key = testKey; noExt.Key = testKey;
+                Check(PolicyGuard.Apply(hkcu, chrome, false) > 0 && PolicyGuard.Apply(hkcu, chrome, true) == 0, "policies applied once");
+                using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
+                    Check(k != null && Convert.ToString(k.GetValue("1")).StartsWith("abcdefghijklmnop"), "forcelist written");
+                Check(PolicyGuard.Apply(hkcu, noExt, false) > 0, "dropping the extension changes policies");
+                using (var k = hkcu.OpenSubKey(testKey))
+                    Check(k.OpenSubKey("ExtensionInstallForcelist") == null && k.GetValue("CloudManagementEnrollmentToken") == null, "stale extension policies removed");
+                // Another blocker's force-installed extension is kept when we add, re-apply and remove ours.
+                const string other = "fiecjgpoilkhmoieaboolkfmgbnhlhop;https://clients2.google.com/service/update2/crx";
+                using (var k = hkcu.CreateSubKey(testKey + @"\ExtensionInstallForcelist")) k.SetValue("1", other);
+                PolicyGuard.Apply(hkcu, chrome, false);
+                using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
+                    Check(Convert.ToString(k.GetValue("1")) == other && Convert.ToString(k.GetValue("2")).StartsWith("abcdefghijklmnop"), "shared forcelist keeps the other entry and adds ours");
+                Check(PolicyGuard.Apply(hkcu, chrome, true) == 0, "shared forcelist is stable");
+                PolicyGuard.Remove(hkcu, chrome, false);
+                using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
+                    Check(k != null && k.ValueCount == 1 && Convert.ToString(k.GetValue("1")) == other, "remove takes out only our entry");
+                hkcu.DeleteSubKeyTree(testKey + @"\ExtensionInstallForcelist", false);
+                using (var k = hkcu.OpenSubKey(testKey))
+                    Check(k.ValueCount == 0 && k.SubKeyCount == 0, "remove clears everything");
+                hkcu.DeleteSubKeyTree(testKey, false);
+            }
+
+            // Extension packing and the Windows process / signature helpers
+            Crx.SelfTest(Check);
+            WinProc.SelfTest(Check);
 
             // Firewall ranges must exclude exactly the family resolvers
             Check(FirewallGuard.NotFamily.Contains("-1.1.1.2,1.1.1.4-") && FirewallGuard.NotFamily.Contains("-1.0.0.2,1.0.0.4-"), "range skips the v4 family resolvers");

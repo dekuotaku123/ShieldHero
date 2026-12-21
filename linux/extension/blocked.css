@@ -1,0 +1,72 @@
+/* Neo-brutalist: cream board, thick black outlines, hard offset shadows, vivid flat colours. */
+:root {
+  color-scheme: light;
+  --board: #FDF3E3;
+  --ink: #121212;
+  --red: #FF6B6B;
+  --purple: #9B87F5;
+  --teal: #4ECDC4;
+  --yellow: #FFD93D;
+  --pink: #FFC2C2;
+  --bw: 2.5px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--board); color: var(--ink);
+  font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Ubuntu, sans-serif;
+  padding: 24px;
+}
+
+/* Scattered shapes */
+.shape { position: absolute; border: var(--bw) solid var(--ink); pointer-events: none; }
+.sq { width: 22px; height: 22px; border-radius: 4px; transform: rotate(12deg); }
+.dot { width: 18px; height: 18px; border-radius: 50%; }
+.dot.big { width: 44px; height: 44px; }
+.dia { width: 18px; height: 18px; transform: rotate(45deg); }
+.star { position: absolute; width: 22px; pointer-events: none; overflow: visible; }
+.star path { fill: var(--yellow); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+
+/* Card */
+.card {
+  position: relative; max-width: 480px; width: 100%; text-align: center;
+  background: #fff; border: var(--bw) solid var(--ink); border-radius: 16px;
+  box-shadow: 8px 8px 0 var(--ink); padding: 40px 34px 34px;
+}
+.icon {
+  width: 84px; height: 84px; margin: -82px auto 18px; display: grid; place-items: center;
+  background: var(--red); border: var(--bw) solid var(--ink); border-radius: 14px;
+  box-shadow: 4px 4px 0 var(--ink); transform: rotate(-6deg);
+}
+.icon svg { width: 54px; height: 54px; }
+.icon .sh { fill: #fff; stroke: var(--ink); stroke-width: 6; stroke-linejoin: round; }
+.icon .bar { stroke: var(--ink); stroke-width: 9; stroke-linecap: round; }
+h1 {
+  margin: 0 0 6px; font-size: clamp(2.1rem, 6vw, 2.9rem); line-height: 1.05; letter-spacing: -.02em;
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 800;
+}
+.tagline { margin: 0 0 16px; font-size: 1.05rem; font-weight: 600; }
+.pills { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.pill {
+  display: inline-block; padding: 5px 14px; border: 2px solid var(--ink); border-radius: 999px;
+  font-size: .88rem; font-weight: 700; box-shadow: 2px 2px 0 var(--ink);
+}
+.note { margin: 0 0 24px; color: #4a4a55; font-size: .92rem; }
+
+/* Buttons */
+.actions { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  font: inherit; font-weight: 700; color: var(--ink); background: #fff; cursor: pointer;
+  border: var(--bw) solid var(--ink); border-radius: 10px; padding: 10px 20px;
+  box-shadow: 4px 4px 0 var(--ink); transition: transform .08s, box-shadow .08s;
+}
+.btn.primary { background: var(--purple); }
+.btn:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
+.btn:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+.btn svg { width: 16px; height: 16px; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.btn:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+
+@media (max-width: 560px) { .shape, .star { display: none; } .card { padding: 36px 22px 26px; } }

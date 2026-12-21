@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
 namespace ShieldHeroPC
@@ -11,47 +12,71 @@ namespace ShieldHeroPC
     /// </summary>
     public class PolicyGuard
     {
-        class Browser
+        public class Browser
         {
             public string Name, Key;
             public Dictionary<string, object> Values = new Dictionary<string, object>();
-            public string ListKey;          // URLBlocklist / WebsiteFilter\Block
-            public bool FirefoxPatterns;
+            /// <summary>List policies (subkey -> numbered string values "1".."n").</summary>
+            public Dictionary<string, List<string>> Lists = new Dictionary<string, List<string>>();
             public Dictionary<string, Dictionary<string, object>> SubKeys = new Dictionary<string, Dictionary<string, object>>();
+            /// <summary>Lists shared with other programs (e.g. another blocker's force-installed extensions): we only add and remove our own entries.</summary>
+            public HashSet<string> Shared = new HashSet<string>();
+            /// <summary>Values and lists we may set; removed when no longer wanted.</summary>
+            public HashSet<string> Optional = new HashSet<string>();
+            public bool Firefox;
         }
 
-        static List<Browser> Browsers()
+        /// <summary>What every browser should have. extId: our packed extension (null = none); enrollToken: Chrome Enterprise Core.</summary>
+        public static List<Browser> Browsers(IList<string> blocked, string extId, string enrollToken)
         {
             var list = new List<Browser>();
+            var json = new JavaScriptSerializer();
             foreach (var pair in new[] {
                 new[] { "Chrome", @"SOFTWARE\Policies\Google\Chrome" },
                 new[] { "Brave", @"SOFTWARE\Policies\BraveSoftware\Brave" },
-                new[] { "Chromium", @"SOFTWARE\Policies\Chromium" } })
+                new[] { "Chromium", @"SOFTWARE\Policies\Chromium" },
+                new[] { "Edge", @"SOFTWARE\Policies\Microsoft\Edge" } })
             {
-                var b = new Browser { Name = pair[0], Key = pair[1], ListKey = "URLBlocklist" };
+                var b = new Browser { Name = pair[0], Key = pair[1] };
                 b.Values["ForceGoogleSafeSearch"] = 1;
                 b.Values["ForceYouTubeRestrict"] = 1;          // moderate restricted mode
-                b.Values["IncognitoModeAvailability"] = 1;     // incognito disabled
                 b.Values["BrowserGuestModeEnabled"] = 0;
                 b.Values["DnsOverHttpsMode"] = "off";          // must use the (filtered) system DNS
                 b.Values["BuiltInDnsClientEnabled"] = 0;       // use the Windows resolver (honours hosts)
-                if (pair[0] == "Brave") b.Values["TorDisabled"] = 1;
+                // Proxy extensions and settings cannot send traffic around the filtered DNS: policy beats extensions.
+                b.Values["ProxySettings"] = json.Serialize(new Dictionary<string, object> { { "ProxyMode", "system" } });
+                if (b.Name == "Edge")
+                {
+                    b.Values["ForceBingSafeSearch"] = 2;           // strict
+                    b.Values["InPrivateModeAvailability"] = 1;     // InPrivate disabled
+                    b.Values["StartupBoostEnabled"] = 0;           // no hidden Edge running at sign-in
+                }
+                else b.Values["IncognitoModeAvailability"] = 1;    // incognito disabled
+                if (b.Name == "Brave") b.Values["TorDisabled"] = 1;
+                b.Lists["URLBlocklist"] = blocked.ToList();   // a host also blocks its subdomains
+
+                // Developer mode stays allowed: on a home PC, Brave and Edge only run our extension when it is loaded
+                // unpacked. The check-in rule closes a browser whose extension is removed or turned off.
+                // (Older versions set these; they are removed.)
+                b.Optional.UnionWith(new[] { "ExtensionSettings", "DeveloperToolsAvailability", "ExtensionDeveloperModeSettings" });
+                // Force-installed where the browser accepts it (enrolled Chrome): no Remove or Disable button.
+                // Shared list: entries of other programs (e.g. Extension Guard) are kept.
+                b.Shared.Add("ExtensionInstallForcelist");
+                b.Lists["ExtensionInstallForcelist"] = extId != null ? new List<string> { extId + ";" + ExtGuard.UpdateUrl } : new List<string>();
+                if (b.Name == "Chrome")
+                {
+                    b.Optional.Add("CloudManagementEnrollmentToken");
+                    if (!string.IsNullOrEmpty(enrollToken)) b.Values["CloudManagementEnrollmentToken"] = enrollToken;
+                }
                 list.Add(b);
             }
-            var edge = new Browser { Name = "Edge", Key = @"SOFTWARE\Policies\Microsoft\Edge", ListKey = "URLBlocklist" };
-            edge.Values["ForceGoogleSafeSearch"] = 1;
-            edge.Values["ForceBingSafeSearch"] = 2;           // strict
-            edge.Values["ForceYouTubeRestrict"] = 1;
-            edge.Values["InPrivateModeAvailability"] = 1;     // InPrivate disabled
-            edge.Values["BrowserGuestModeEnabled"] = 0;
-            edge.Values["DnsOverHttpsMode"] = "off";
-            edge.Values["BuiltInDnsClientEnabled"] = 0;
-            list.Add(edge);
 
-            var ff = new Browser { Name = "Firefox", Key = @"SOFTWARE\Policies\Mozilla\Firefox", ListKey = @"WebsiteFilter\Block", FirefoxPatterns = true };
+            var ff = new Browser { Name = "Firefox", Key = @"SOFTWARE\Policies\Mozilla\Firefox", Firefox = true };
             ff.Values["DisablePrivateBrowsing"] = 1;
             ff.Values["BlockAboutConfig"] = 1;
             ff.SubKeys["DNSOverHTTPS"] = new Dictionary<string, object> { { "Enabled", 0 }, { "Locked", 1 } };
+            ff.SubKeys["Proxy"] = new Dictionary<string, object> { { "Mode", "system" }, { "Locked", 1 } };
+            ff.Lists[@"WebsiteFilter\Block"] = blocked.SelectMany(d => new[] { "*://" + d + "/*", "*://*." + d + "/*" }).ToList();
             list.Add(ff);
             return list;
         }
@@ -59,16 +84,16 @@ namespace ShieldHeroPC
         /// <summary>SHIELDHERO_POLICY_ROOT (e.g. Software\ShieldHeroPCTest) makes tests write under HKCU instead of HKLM.</summary>
         static readonly string TestRoot = Environment.GetEnvironmentVariable("SHIELDHERO_POLICY_ROOT");
 
-        public void Enforce(bool on, IList<string> blocked, bool dryRun, List<string> report)
+        public void Enforce(bool on, IList<string> blocked, string extId, string enrollToken, bool dryRun, List<string> report)
         {
             using (var hklm = RegistryKey.OpenBaseKey(TestRoot != null ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, RegistryView.Registry64))
             {
-                foreach (var b in Browsers())
+                foreach (var b in Browsers(blocked, extId, enrollToken))
                 {
                     if (TestRoot != null) b.Key = TestRoot + "\\" + b.Key;
                     try
                     {
-                        int changes = on ? Apply(hklm, b, blocked, dryRun) : Remove(hklm, b, dryRun);
+                        int changes = on ? Apply(hklm, b, dryRun) : Remove(hklm, b, dryRun);
                         if (report != null) report.Add("Policies " + b.Name + ": " + (changes == 0 ? "ok" : (dryRun ? "WOULD change " : "changed ") + changes));
                         if (changes > 0 && !dryRun) Log.Write((on ? "Applied" : "Removed") + " " + b.Name + " policies (" + changes + " changes)");
                     }
@@ -80,10 +105,10 @@ namespace ShieldHeroPC
             }
         }
 
-        static int Apply(RegistryKey hklm, Browser b, IList<string> blocked, bool dryRun)
+        public static int Apply(RegistryKey root, Browser b, bool dryRun)
         {
             int changes = 0;
-            RegistryKey key = dryRun ? hklm.OpenSubKey(b.Key) : hklm.CreateSubKey(b.Key);
+            RegistryKey key = dryRun ? root.OpenSubKey(b.Key) : root.CreateSubKey(b.Key);
             try
             {
                 foreach (var kv in b.Values)
@@ -98,50 +123,55 @@ namespace ShieldHeroPC
                     }
                     finally { if (sk != null) sk.Close(); }
                 }
-                // Block list: numbered string values "1".."n".
-                var wanted = new List<string>();
-                foreach (var d in blocked)
+                foreach (var l in b.Lists)
                 {
-                    if (b.FirefoxPatterns) { wanted.Add("*://" + d + "/*"); wanted.Add("*://*." + d + "/*"); }
-                    else wanted.Add(d);   // Chromium URLBlocklist: a host also blocks its subdomains
-                }
-                var lk = key == null ? null : key.OpenSubKey(b.ListKey);
-                var current = new List<string>();
-                if (lk != null)
-                {
-                    foreach (var n in lk.GetValueNames()) current.Add(Convert.ToString(lk.GetValue(n)));
-                    lk.Close();
-                }
-                if (!current.OrderBy(x => x).SequenceEqual(wanted.OrderBy(x => x)))
-                {
+                    var current = ReadList(key, l.Key);
+                    var wanted = b.Shared.Contains(l.Key) ? Foreign(current).Concat(l.Value).ToList() : l.Value;
+                    if (current.SequenceEqual(wanted)) continue;
                     changes++;
                     if (!dryRun)
                     {
-                        key.DeleteSubKeyTree(b.ListKey, false);
-                        if (wanted.Count > 0)
-                            using (var nk = key.CreateSubKey(b.ListKey))
-                                for (int i = 0; i < wanted.Count; i++) nk.SetValue((i + 1).ToString(), wanted[i], RegistryValueKind.String);
+                        WriteList(key, l.Key, wanted);
                     }
                 }
+                // Optional values and lists we set earlier but no longer want.
+                if (key != null)
+                    foreach (var name in b.Optional)
+                    {
+                        if (b.Values.ContainsKey(name) || b.Lists.ContainsKey(name)) continue;
+                        if (key.GetValue(name) != null) { changes++; if (!dryRun) key.DeleteValue(name, false); }
+                        if (HasSubKey(key, name)) { changes++; if (!dryRun) key.DeleteSubKeyTree(name, false); }
+                    }
             }
             finally { if (key != null) key.Close(); }
             return changes;
         }
 
-        static int Remove(RegistryKey hklm, Browser b, bool dryRun)
+        public static int Remove(RegistryKey root, Browser b, bool dryRun)
         {
             int changes = 0;
-            using (var key = hklm.OpenSubKey(b.Key, !dryRun))
+            using (var key = root.OpenSubKey(b.Key, !dryRun))
             {
                 if (key == null) return 0;
-                foreach (var name in b.Values.Keys)
+                foreach (var name in b.Values.Keys.Concat(b.Optional))
                     if (key.GetValue(name) != null) { changes++; if (!dryRun) key.DeleteValue(name, false); }
-                foreach (var sub in b.SubKeys.Keys.Concat(new[] { b.ListKey }))
+                foreach (var sub in b.SubKeys.Keys.Concat(b.Lists.Keys).Concat(b.Optional).Distinct())
                 {
-                    var probe = key.OpenSubKey(sub);
-                    if (probe != null) { probe.Close(); changes++; if (!dryRun) key.DeleteSubKeyTree(sub, false); }
+                    if (!HasSubKey(key, sub)) continue;
+                    if (b.Shared.Contains(sub))
+                    {
+                        // Only take our own entries out of a shared list.
+                        var current = ReadList(key, sub);
+                        var keep = Foreign(current);
+                        if (keep.Count == current.Count) continue;
+                        changes++;
+                        if (!dryRun) WriteList(key, sub, keep);
+                        continue;
+                    }
+                    changes++;
+                    if (!dryRun) key.DeleteSubKeyTree(sub, false);
                 }
-                if (b.FirefoxPatterns && !dryRun)
+                if (b.Firefox && !dryRun)
                 {
                     // Remove the now-empty WebsiteFilter parent.
                     var wf = key.OpenSubKey("WebsiteFilter");
@@ -149,6 +179,46 @@ namespace ShieldHeroPC
                 }
             }
             return changes;
+        }
+
+        /// <summary>Entries of a shared list that are not ours (ours point at our local update URL).</summary>
+        static List<string> Foreign(List<string> current)
+        {
+            return current.Where(e => e != null && !e.EndsWith(";" + ExtGuard.UpdateUrl, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        static void WriteList(RegistryKey key, string name, List<string> items)
+        {
+            key.DeleteSubKeyTree(name, false);
+            if (items.Count == 0) return;
+            using (var nk = key.CreateSubKey(name))
+                for (int i = 0; i < items.Count; i++) nk.SetValue((i + 1).ToString(), items[i], RegistryValueKind.String);
+        }
+
+        static List<string> ReadList(RegistryKey key, string name)
+        {
+            var current = new List<string>();
+            var lk = key == null ? null : key.OpenSubKey(name);
+            if (lk == null) return current;
+            using (lk)
+            {
+                // Values are "1".."n"; anything else (extra or out of order) counts as a difference.
+                var names = lk.GetValueNames();
+                for (int i = 1; i <= names.Length; i++)
+                {
+                    var v = lk.GetValue(i.ToString());
+                    current.Add(v == null ? null : Convert.ToString(v));
+                }
+            }
+            return current;
+        }
+
+        static bool HasSubKey(RegistryKey key, string name)
+        {
+            var probe = key.OpenSubKey(name);
+            if (probe == null) return false;
+            probe.Close();
+            return true;
         }
 
         static void Set(RegistryKey key, string name, object value)

@@ -20,6 +20,9 @@ if ($existing) {
 New-Item -ItemType Directory -Force $dest, (Join-Path $dest 'ui') | Out-Null
 Copy-Item (Join-Path $src 'ShieldHeroPC.exe'), (Join-Path $src 'ShieldHeroPC-Launcher.exe'), (Join-Path $src 'adult-domains.txt'), (Join-Path $src 'uninstall.ps1') $dest -Force
 Copy-Item (Join-Path $src 'ui\index.html') (Join-Path $dest 'ui\index.html') -Force
+Copy-Item (Join-Path $src 'adult-keywords.txt') $dest -Force
+if (Test-Path (Join-Path $dest 'extension')) { Remove-Item -Recurse -Force (Join-Path $dest 'extension') }
+Copy-Item (Join-Path $src 'extension') (Join-Path $dest 'extension') -Recurse -Force
 
 if (-not $existing) {
     sc.exe create $svc binPath= "`"$dest\ShieldHeroPC.exe`"" start= auto DisplayName= "ShieldHero PC" | Out-Null

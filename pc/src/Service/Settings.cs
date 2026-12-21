@@ -19,6 +19,10 @@ namespace ShieldHeroPC
         /// <summary>Cached SafeSearch addresses (host -> addresses), refreshed every few hours.</summary>
         public Dictionary<string, List<string>> SafeIps { get; set; }
         public long SafeIpsAt { get; set; }
+        /// <summary>Chrome Enterprise Core enrollment token. Enrolled Chrome accepts our self-hosted extension.</summary>
+        public string ChromeEnrollToken { get; set; }
+        /// <summary>Browsers ("Chrome", "Brave", "Edge") that are closed unless our extension checks in.</summary>
+        public List<string> RequireExtension { get; set; }
 
         public Settings()
         {
@@ -28,6 +32,7 @@ namespace ShieldHeroPC
             ChallengeLines = 5;
             CustomBlocked = new List<string>();
             SafeIps = new Dictionary<string, List<string>>();
+            RequireExtension = new List<string>();
         }
 
         public bool Active(long now) { return Enabled && now >= PausedUntil; }
@@ -61,6 +66,7 @@ namespace ShieldHeroPC
                         {
                             if (s.CustomBlocked == null) s.CustomBlocked = new List<string>();
                             if (s.SafeIps == null) s.SafeIps = new Dictionary<string, List<string>>();
+                            if (s.RequireExtension == null) s.RequireExtension = new List<string>();
                             if (s.ChallengeLines < 5) s.ChallengeLines = 5;
                             return s;
                         }
