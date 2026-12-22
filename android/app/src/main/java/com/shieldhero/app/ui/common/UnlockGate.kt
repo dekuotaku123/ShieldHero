@@ -159,22 +159,27 @@ fun UnlockDialogHost(gate: UnlockGateController, guard: ProtectionGuard, @Suppre
                                     input = kept
                                 },
                                 label = { Text("Type the text exactly") },
-                                minLines = 5, maxLines = 12,
+                                // Fixed height (it scrolls inside): a box that grew line by line made the whole
+                                // dialog re-centre, and jump up and down, while typing.
+                                minLines = 5, maxLines = 5,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                                 modifier = Modifier.fillMaxWidth().testTag("challenge_input"),
                             )
                         }
                         val correct = StrictModePolicy.correctWordsSoFar(challenge, input)
+                        // Always exactly one line, so the dialog keeps its height whatever it says.
+                        val problem = error ?: if (correct < 0) "Mistake in the last few words" else null
                         Text(
-                            if (correct < 0) "There's a mistake in what you typed. Check the last few words."
-                            else "$correct of $total words correct",
+                            problem ?: "$correct of $total words correct",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (correct < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("challenge_progress"),
                         )
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                // While typing, errors show in the challenge's status line instead (fixed height).
+                if (d != UnlockDecision.ChallengeRequired) error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
