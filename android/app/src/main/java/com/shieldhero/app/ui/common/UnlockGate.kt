@@ -70,8 +70,13 @@ class UnlockGateController(private val guard: ProtectionGuard, private val scope
     var pending by mutableStateOf<Pending?>(null)
         private set
 
-    fun protect(label: String, action: () -> Unit) {
+    /**
+     * [undo]: when this change only undoes one made in the last few minutes (see UndoWindow), it runs
+     * at once without the unlock (not in Strict Mode).
+     */
+    fun protect(label: String, undo: com.shieldhero.app.domain.Undo? = null, action: () -> Unit) {
         scope.launch {
+            if (undo != null && guard.undoOpen(undo)) { action(); return@launch }
             if (guard.decision() == UnlockDecision.Allowed) {
                 if (guard.needsGrant()) guard.grant() // consume a finished cooldown and open the window
                 action()
@@ -80,6 +85,16 @@ class UnlockGateController(private val guard: ProtectionGuard, private val scope
             }
         }
     }
+
+    /** Runs a change that makes protection stronger and notes it, so it can be undone for a few minutes. */
+    fun strengthen(vararg changes: Pair<String, String>, action: () -> Unit) {
+        scope.launch {
+            changes.forEach { (key, value) -> guard.recordChange(key, value) }
+            action()
+        }
+    }
+
+    fun strengthen(key: String, action: () -> Unit) = strengthen(key to "", action = action)
 
     fun dismiss() {
         pending = null

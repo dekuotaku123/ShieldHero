@@ -81,6 +81,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shieldhero.app.data.db.RuleEntity
 import com.shieldhero.app.domain.BuiltInFeeds
 import com.shieldhero.app.domain.BuiltInLists
+import com.shieldhero.app.domain.Undo
+import com.shieldhero.app.domain.UndoWindow
 import com.shieldhero.app.domain.model.GLOBAL_PROFILE_ID
 import com.shieldhero.app.domain.model.KeywordMode
 import com.shieldhero.app.domain.model.RuleType
@@ -133,10 +135,17 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
 
     // Allowlist rules weaken protection when *enabled* and strengthen it when removed, so the gate flips.
     fun isAllow(r: RuleEntity) = r.type == RuleType.ALLOW_DOMAIN || r.type == RuleType.ALLOW_KEYWORD
-    fun deleteRule(r: RuleEntity) = if (isAllow(r)) vm.delete(r) else gate.protect("Remove ${r.label ?: r.value}") { vm.delete(r) }
+    // A rule added (or switched on) in the last 10 minutes can be removed (or switched off) without the unlock.
+    fun deleteRule(r: RuleEntity) = if (isAllow(r)) vm.delete(r) else gate.protect("Remove ${r.label ?: r.value}", Undo(createdAt = r.createdAt)) { vm.delete(r) }
     fun toggleRule(r: RuleEntity, enabled: Boolean) {
         val weakening = if (isAllow(r)) enabled else !enabled
-        if (!weakening) vm.setEnabled(r, enabled) else gate.protect("${if (enabled) "Enable" else "Disable"} ${r.label ?: r.value}") { vm.setEnabled(r, enabled) }
+        val key = if (isAllow(r)) "allowoff:${r.id}" else "enable:${r.id}"
+        if (!weakening) gate.strengthen(key) { vm.setEnabled(r, enabled) }
+        else gate.protect("${if (enabled) "Enable" else "Disable"} ${r.label ?: r.value}", Undo(listOf(key), r.createdAt)) { vm.setEnabled(r, enabled) }
+    }
+    // Ticks so "undo for N min" hints count down and disappear.
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+        while (true) { kotlinx.coroutines.delay(30_000); value = System.currentTimeMillis() }
     }
 
     fun countFor(t: BlockTab) = when (t) {
@@ -248,7 +257,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                 BlockTab.APPS -> {
                     appsSection(
                         inProfile.filter { it.type == RuleType.APP && it.quotaMinutes == 0 && matches(it) }, limits = false,
-                        c.installedApps, usedToday, chatsFree, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it }, onBlockFully = {},
+                        c.installedApps, usedToday, chatsFree, now, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it }, onBlockFully = {},
                     )
                 }
                 BlockTab.LIMITS -> {
@@ -262,14 +271,14 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                     }
                     appsSection(
                         inProfile.filter { it.type == RuleType.APP && it.quotaMinutes > 0 && matches(it) }, limits = true,
-                        c.installedApps, usedToday, chatsFree, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it },
-                        onBlockFully = { vm.setQuota(it, 0) }, // stronger, so never gated
+                        c.installedApps, usedToday, chatsFree, now, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it },
+                        onBlockFully = { r -> gate.strengthen("quota:${r.id}" to "${r.quotaMinutes}") { vm.setQuota(r, 0) } }, // stronger: no unlock, undoable
                     )
                 }
                 BlockTab.WEBSITES -> {
                     item { BlockAllowSwitch(showAllowlist, "filter_blocked", "filter_allow") { showAllowlist = it } }
                     val type = if (showAllowlist) RuleType.ALLOW_DOMAIN else RuleType.DOMAIN
-                    ruleList(inProfile.filter { it.type == type && matches(it) }, Icons.Rounded.Language, if (showAllowlist) "Allowlist is empty" else "No blocked websites yet", ::toggleRule, ::deleteRule)
+                    ruleList(inProfile.filter { it.type == type && matches(it) }, Icons.Rounded.Language, if (showAllowlist) "Allowlist is empty" else "No blocked websites yet", ::toggleRule, ::deleteRule, now)
                     if (!showAllowlist && profileId == GLOBAL_PROFILE_ID) {
                         sharedBlockedSection(sharedState.blocked.filter { query.isBlank() || it.contains(query, true) }, c.sharedLists)
                     }
@@ -281,7 +290,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                                     val on = settings?.enabledCategories?.contains(cat.id) == true
                                     SwitchRow(
                                         title = cat.title, subtitle = "${cat.description} · ${cat.domains.size} sites", checked = on,
-                                        onCheckedChange = { v -> if (v) vm.setCategory(cat.id, true) else gate.protect("Disable ${cat.title}") { vm.setCategory(cat.id, false) } },
+                                        onCheckedChange = { v -> if (v) gate.strengthen("cat:${cat.id}") { vm.setCategory(cat.id, true) } else gate.protect("Disable ${cat.title}", Undo("cat:${cat.id}")) { vm.setCategory(cat.id, false) } },
                                         tag = "category_${cat.id}",
                                     )
                                 }
@@ -306,9 +315,9 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         }
-                        ruleList(inProfile.filter { it.type == RuleType.ALLOW_KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No allowlisted words", ::toggleRule, ::deleteRule)
+                        ruleList(inProfile.filter { it.type == RuleType.ALLOW_KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No allowlisted words", ::toggleRule, ::deleteRule, now)
                     } else {
-                        ruleList(inProfile.filter { it.type == RuleType.KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No keywords yet", ::toggleRule, ::deleteRule)
+                        ruleList(inProfile.filter { it.type == RuleType.KEYWORD && matches(it) }, Icons.Rounded.TextFields, "No keywords yet", ::toggleRule, ::deleteRule, now)
                     }
                 }
                 BlockTab.FEEDS -> {
@@ -319,14 +328,14 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                                 val on = settings?.enabledFeeds?.contains(feed.id) == true
                                 SwitchRow(
                                     title = feed.title, subtitle = feed.packageName, checked = on, icon = Icons.Rounded.VideoLibrary,
-                                    onCheckedChange = { v -> if (v) vm.setFeed(feed.id, true) else gate.protect("Allow ${feed.title}") { vm.setFeed(feed.id, false) } },
+                                    onCheckedChange = { v -> if (v) gate.strengthen("feed:${feed.id}") { vm.setFeed(feed.id, true) } else gate.protect("Allow ${feed.title}", Undo("feed:${feed.id}")) { vm.setFeed(feed.id, false) } },
                                     tag = "feed_${feed.id}",
                                 )
                             }
                         }
                     }
                     item { SectionHeader("Custom view-id rules") }
-                    ruleList(inProfile.filter { it.type == RuleType.FEED_CUSTOM && matches(it) }, Icons.Rounded.VideoLibrary, "Add a package + view id to block any in-app feed", ::toggleRule, ::deleteRule)
+                    ruleList(inProfile.filter { it.type == RuleType.FEED_CUSTOM && matches(it) }, Icons.Rounded.VideoLibrary, "Add a package + view id to block any in-app feed", ::toggleRule, ::deleteRule, now)
                 }
             }
         }
@@ -372,10 +381,25 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
         ) { minutes, free ->
             quotaRule = null
             // Any time at all for an always-blocked app, more time, or freeing chats weakens protection.
-            val weaker = rule.quotaMinutes == 0 || minutes > rule.quotaMinutes || (free && !wasFree)
+            val moreTime = rule.quotaMinutes == 0 || minutes > rule.quotaMinutes
+            val freesChats = free && !wasFree
             val label = if (rule.quotaMinutes == 0) "Move $name to Scroll limit" else "Loosen the limit for $name"
             val apply = { vm.setMessagesFree(rule.value, free); vm.setQuota(rule, minutes) }
-            if (weaker) gate.protect(label) { apply() } else apply()
+            // Undo without the unlock: back to a limit set in the last 10 minutes (or giving time to an app
+            // just added to the blocklist), or freeing chats again right after counting them.
+            val undo = when {
+                moreTime && freesChats -> Undo(createdAt = rule.createdAt)
+                moreTime -> Undo(listOf("quota:${rule.id}"), rule.createdAt) { old -> minutes <= (old.toIntOrNull() ?: 0) }
+                else -> Undo("chats:${rule.value}")
+            }
+            if (moreTime || freesChats) gate.protect(label, undo) { apply() }
+            else {
+                val notes = buildList {
+                    if (minutes < rule.quotaMinutes) add("quota:${rule.id}" to "${rule.quotaMinutes}")
+                    if (wasFree && !free) add("chats:${rule.value}" to "")
+                }
+                gate.strengthen(*notes.toTypedArray()) { apply() }
+            }
         }
     }
 }
@@ -386,6 +410,7 @@ private fun LazyListScope.appsSection(
     repo: com.shieldhero.app.services.InstalledAppsRepository,
     usedToday: Map<String, Int>,
     chatsFree: Set<String>,
+    now: Long,
     onToggle: (RuleEntity, Boolean) -> Unit,
     onDelete: (RuleEntity) -> Unit,
     onQuota: (RuleEntity) -> Unit,
@@ -422,6 +447,9 @@ private fun LazyListScope.appsSection(
                         } else "Always blocked",
                         style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink,
                     )
+                }
+                undoHint(r, now)?.let { hint ->
+                    Text(hint, style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp).testTag("rule_undo_${r.value}"))
                 }
                 coverageNote(r.value, r.quotaMinutes > 0 && r.value in chatsFree)?.let { note ->
                     Text(note, style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp).testTag("rule_coverage_${r.value}"))
@@ -460,6 +488,12 @@ private fun CardPill(text: String, color: Color, modifier: Modifier = Modifier, 
     }
 }
 
+/** "Just added: you can remove it without unlocking for 8 more min" while the undo window is open. */
+internal fun undoHint(r: RuleEntity, now: Long): String? {
+    val left = UndoWindow.minutesLeft(r.createdAt, now)
+    return if (left > 0) "Just added: remove it without unlocking for $left more min" else null
+}
+
 /** What a rule on [pkg] also covers: "Also covers instagram.com and other Instagram apps. Chats don't count." */
 internal fun coverageNote(pkg: String, chatsFree: Boolean): String? {
     val f = com.shieldhero.app.domain.AppFamilies.forPackage(pkg) ?: return null
@@ -484,6 +518,7 @@ private fun LazyListScope.ruleList(
     empty: String,
     onToggle: (RuleEntity, Boolean) -> Unit,
     onDelete: (RuleEntity) -> Unit,
+    now: Long = 0L,
 ) {
     if (rules.isEmpty()) {
         item { EmptyState(icon, empty, "Use the Add button to create rules. There's no limit on how many.") }
@@ -510,6 +545,10 @@ private fun LazyListScope.ruleList(
                             },
                             style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f),
                         )
+                    }
+                    // Allowlist entries can always be removed, so the hint is only for blocking rules.
+                    if (r.type != RuleType.ALLOW_DOMAIN && r.type != RuleType.ALLOW_KEYWORD) undoHint(r, now)?.let { hint ->
+                        Text(hint, style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f), maxLines = 2, modifier = Modifier.testTag("rule_undo_${r.value}"))
                     }
                 }
                 Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.72f)) {

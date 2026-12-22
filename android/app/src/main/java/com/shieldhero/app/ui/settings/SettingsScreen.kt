@@ -1,5 +1,6 @@
 package com.shieldhero.app.ui.settings
 
+import com.shieldhero.app.domain.Undo
 import com.shieldhero.app.container
 import android.app.Activity
 import android.content.Intent
@@ -273,13 +274,13 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
             BentoCard(Modifier.fillMaxWidth()) {
                 SwitchRow(
                     "Settings tamper guard", s.tamperGuard,
-                    { on -> if (on) vm.setTamperGuard(true) else gate.protect("Disable tamper guard") { vm.setTamperGuard(false) } },
+                    { on -> if (on) gate.strengthen("tamper") { vm.setTamperGuard(true) } else gate.protect("Disable tamper guard", Undo("tamper")) { vm.setTamperGuard(false) } },
                     subtitle = "While protection is on, covers App info, Force stop, Uninstall, Accessibility toggle-off, device-admin removal, date & time and user switching, and backs out. In Strict Mode it can't be switched off",
                     icon = Icons.Rounded.HealthAndSafety,
                 )
                 SwitchRow(
                     "Block Ultra battery saver", s.blockUltraSaver,
-                    { on -> if (on) vm.setBlockUltraSaver(true) else gate.protect("Allow Ultra battery saver") { vm.setBlockUltraSaver(false) } },
+                    { on -> if (on) gate.strengthen("ultrasaver") { vm.setBlockUltraSaver(true) } else gate.protect("Allow Ultra battery saver", Undo("ultrasaver")) { vm.setBlockUltraSaver(false) } },
                     subtitle = "Xiaomi, Redmi and POCO's Ultra battery saver (and other phones' extreme saver modes) closes ShieldHero and removes its permissions. " +
                         "Locks its tile in Control Center / quick settings and covers the screen that offers it, so the battery page with that option is locked too. Normal Battery saver still works",
                     icon = Icons.Rounded.BatteryAlert,
@@ -306,7 +307,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 }
                 SwitchRow(
                     "Allow emergency 5-minute pause", s.allowEmergencyPause,
-                    { on -> if (!on) vm.setAllowEmergencyPause(false) else gate.protect("Allow emergency pauses") { vm.setAllowEmergencyPause(true) } },
+                    { on -> if (!on) gate.strengthen("nopause") { vm.setAllowEmergencyPause(false) } else gate.protect("Allow emergency pauses", Undo("nopause")) { vm.setAllowEmergencyPause(true) } },
                     subtitle = "Shown on the block screen when Strict Mode allows it",
                 )
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -417,9 +418,10 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     "On-device DNS filter", s.vpnEnabled && vpnRunning,
                     { on ->
                         if (on) {
+                            gate.strengthen("vpn") {}
                             val intent = Permissions.settingsIntent(context, SetupItem.VPN)
                             if (intent == null) vm.enableVpn(context) else vpnLauncher.launch(intent)
-                        } else gate.protect("Turn off DNS filter") { vm.disableVpn(context) }
+                        } else gate.protect("Turn off DNS filter", Undo("vpn")) { vm.disableVpn(context) }
                     },
                     subtitle = "Blocks domains in every app with a local VPN. Turn off Private DNS in Android settings for it to work.",
                     icon = Icons.Rounded.VpnLock,

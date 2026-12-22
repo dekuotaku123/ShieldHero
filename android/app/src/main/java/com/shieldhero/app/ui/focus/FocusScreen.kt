@@ -1,5 +1,6 @@
 package com.shieldhero.app.ui.focus
 
+import com.shieldhero.app.domain.Undo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -124,9 +125,9 @@ fun FocusScreen(onEditProfile: (Long) -> Unit) {
                                 if (s.focusPaused()) {
                                     Button(onClick = { vm.resume(context) }) { Text("Resume") }
                                 } else {
-                                    FilledTonalButton(onClick = { gate.protect("Pause focus session") { vm.pause(context) } }) { Text("Pause") }
+                                    FilledTonalButton(onClick = { gate.protect("Pause focus session", Undo("focus")) { vm.pause(context) } }) { Text("Pause") }
                                 }
-                                OutlinedButton(onClick = { gate.protect("Stop focus session") { vm.stop(context) } }, modifier = Modifier.testTag("focus_stop")) { Text("Stop") }
+                                OutlinedButton(onClick = { gate.protect("Stop focus session", Undo("focus")) { vm.stop(context) } }, modifier = Modifier.testTag("focus_stop")) { Text("Stop") }
                             }
                         }
                     } else {
@@ -147,7 +148,7 @@ fun FocusScreen(onEditProfile: (Long) -> Unit) {
                             Button(
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    vm.start(context, minutes.toInt(), sessionProfile)
+                                    gate.strengthen("focus") { vm.start(context, minutes.toInt(), sessionProfile) }
                                 },
                                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("focus_start"),
                             ) { Text("Start focus") }
@@ -179,7 +180,7 @@ fun FocusScreen(onEditProfile: (Long) -> Unit) {
                                 Text("Active now", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                 Switch(p.manualActive, { on ->
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (on) vm.setManualActive(p, true) else gate.protect("Deactivate ${p.name}") { vm.setManualActive(p, false) }
+                                    if (on) gate.strengthen("profileon:${p.id}") { vm.setManualActive(p, true) } else gate.protect("Deactivate ${p.name}", Undo("profileon:${p.id}")) { vm.setManualActive(p, false) }
                                 }, modifier = Modifier.testTag("profile_active_${p.name}"))
                             }
                         }
@@ -210,7 +211,7 @@ fun FocusScreen(onEditProfile: (Long) -> Unit) {
                             Text("${profile?.name ?: "?"} · ${ScheduleEvaluator.describeDays(sc.daysMask)}" + (if (sc.label.isNotBlank()) " · ${sc.label}" else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (activeNow) StatusPill("Running now", MaterialTheme.colorScheme.primary, Modifier.padding(top = 4.dp))
                         }
-                        Switch(sc.enabled, { on -> if (on) vm.setScheduleEnabled(sc, true) else gate.protect("Disable schedule") { vm.setScheduleEnabled(sc, false) } })
+                        Switch(sc.enabled, { on -> if (on) gate.strengthen("schedon:${sc.id}") { vm.setScheduleEnabled(sc, true) } else gate.protect("Disable schedule", Undo("schedon:${sc.id}")) { vm.setScheduleEnabled(sc, false) } })
                     }
                 }
             }

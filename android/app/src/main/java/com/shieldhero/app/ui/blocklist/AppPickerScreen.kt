@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.shieldhero.app.domain.Undo
 import com.shieldhero.app.domain.model.RuleType
 import com.shieldhero.app.services.AppCategory
 import com.shieldhero.app.ui.common.AppIcon
@@ -95,16 +96,18 @@ fun AppPickerScreen(profileId: Long, limits: Boolean = false, onBack: () -> Unit
                 LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                     items(shown, key = { it.packageName }) { app ->
                         val quota = listed[app.packageName]
+                        val rule = rules.firstOrNull { it.type == RuleType.APP && it.value == app.packageName && it.profileId == profileId }
                         val checked = if (limits) quota != null && quota > 0 else quota == 0
                         Row(
                             Modifier.fillMaxWidth().clickable {
                                 when {
                                     // Scroll limit picker: new app or one from the blocklist -> choose its daily time.
                                     limits && !checked -> limitFor = app
-                                    limits -> gate.protect("Remove the limit for ${app.label}") { vm.unblockApp(app.packageName) }
+                                    limits -> gate.protect("Remove the limit for ${app.label}", Undo(createdAt = rule?.createdAt ?: 0L)) { vm.unblockApp(app.packageName) }
                                     // Blocklist picker: an app with a scroll limit moves to the blocklist (stronger, no unlock).
-                                    quota != null && quota > 0 -> vm.setQuotaFor(app.packageName, 0)
-                                    checked -> gate.protect("Unblock ${app.label}") { vm.unblockApp(app.packageName) }
+                                    quota != null && quota > 0 -> gate.strengthen("quota:${rule?.id}" to "$quota") { vm.setQuotaFor(app.packageName, 0) }
+                                    // Added in the last 10 minutes: can be taken off again without the unlock.
+                                    checked -> gate.protect("Unblock ${app.label}", Undo(createdAt = rule?.createdAt ?: 0L)) { vm.unblockApp(app.packageName) }
                                     else -> vm.blockApp(app)
                                 }
                             }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("pick_${app.packageName}"),
@@ -139,7 +142,9 @@ fun AppPickerScreen(profileId: Long, limits: Boolean = false, onBack: () -> Unit
         ) { minutes, free ->
             limitFor = null
             // Giving a blocklisted app any time weakens protection, so it needs an unlock; a new app doesn't.
-            if (current == 0) gate.protect("Move ${app.label} to Scroll limit") { vm.setMessagesFree(app.packageName, free); vm.setQuotaFor(app.packageName, minutes) }
+            val rule = rules.firstOrNull { it.type == RuleType.APP && it.value == app.packageName && it.profileId == profileId }
+            val undo = Undo(listOf("quota:${rule?.id}"), rule?.createdAt ?: 0L) { old -> minutes <= (old.toIntOrNull() ?: 0) }
+            if (current == 0) gate.protect("Move ${app.label} to Scroll limit", undo) { vm.setMessagesFree(app.packageName, free); vm.setQuotaFor(app.packageName, minutes) }
             else { vm.setMessagesFree(app.packageName, free); vm.limitApp(app, minutes) }
         }
     }

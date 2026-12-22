@@ -1,5 +1,6 @@
 package com.shieldhero.app.ui.settings
 
+import com.shieldhero.app.domain.Undo
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,7 +82,7 @@ fun LazyListScope.protectionSection(
                 subtitle = if (adultOn) "Blocks sites whose text is explicit even if no list knows them. Runs on your device; detected sites are added to your blocklist."
                 else "Turn on the Adult content category (Blocklist → Websites) to use this.",
                 checked = s.contentScan && adultOn,
-                onCheckedChange = { v -> if (v) vm.setContentScan(true) else gate.protect("Turn off page scanning") { vm.setContentScan(false) } },
+                onCheckedChange = { v -> if (v) gate.strengthen("scan") { vm.setContentScan(true) } else gate.protect("Turn off page scanning", Undo("scan")) { vm.setContentScan(false) } },
                 icon = Icons.Rounded.Search,
                 tag = "content_scan_switch",
             )
@@ -92,8 +93,8 @@ fun LazyListScope.protectionSection(
                             selected = level == s.contentSensitivity,
                             onClick = {
                                 // Making detection less strict weakens protection: gate it.
-                                if (level.ordinal >= s.contentSensitivity.ordinal) vm.setContentSensitivity(level)
-                                else gate.protect("Lower scan sensitivity") { vm.setContentSensitivity(level) }
+                                if (level.ordinal >= s.contentSensitivity.ordinal) gate.strengthen("sens" to "${s.contentSensitivity.ordinal}") { vm.setContentSensitivity(level) }
+                                else gate.protect("Lower scan sensitivity", Undo("sens") { old -> level.ordinal >= (old.toIntOrNull() ?: Int.MAX_VALUE) }) { vm.setContentSensitivity(level) }
                             },
                             label = { Text(level.label) },
                             modifier = Modifier.testTag("sensitivity_${level.name}"),
@@ -127,7 +128,7 @@ fun LazyListScope.protectionSection(
                 title = "Hide NSFW posts on Reddit",
                 subtitle = "In the Reddit app, scrolls past posts tagged NSFW and backs out of NSFW posts, videos and 18+ communities.",
                 checked = s.redditNsfwGuard,
-                onCheckedChange = { v -> if (v) vm.setRedditNsfwGuard(true) else gate.protect("Allow NSFW on Reddit") { vm.setRedditNsfwGuard(false) } },
+                onCheckedChange = { v -> if (v) gate.strengthen("reddit") { vm.setRedditNsfwGuard(true) } else gate.protect("Allow NSFW on Reddit", Undo("reddit")) { vm.setRedditNsfwGuard(false) } },
                 icon = Icons.Rounded.VideoLibrary,
                 tag = "reddit_nsfw_switch",
             )
@@ -141,7 +142,7 @@ fun LazyListScope.protectionSection(
                 title = "Block browsers that can't be filtered",
                 subtitle = "A browser ShieldHero can't read would bypass website blocking, so it is blocked like an app. This includes supported browsers whose address bar can't be read.",
                 checked = s.blockUnsupportedBrowsers,
-                onCheckedChange = { v -> if (v) vm.setBlockUnsupportedBrowsers(true) else gate.protect("Allow unfiltered browsers") { vm.setBlockUnsupportedBrowsers(false) } },
+                onCheckedChange = { v -> if (v) gate.strengthen("browsers") { vm.setBlockUnsupportedBrowsers(true) } else gate.protect("Allow unfiltered browsers", Undo("browsers")) { vm.setBlockUnsupportedBrowsers(false) } },
                 icon = Icons.Rounded.Web,
                 tag = "unsupported_browsers_switch",
             )

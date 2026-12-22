@@ -1,5 +1,6 @@
 package com.shieldhero.app.ui.shield
 
+import com.shieldhero.app.domain.Undo
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -179,7 +180,7 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
                 s, active, now, strict, activeProfiles, Modifier.fillMaxWidth(),
                 onToggle = { enable ->
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (enable) vm.setProtection(true) else gate.protect("Turn off protection") { vm.setProtection(false) }
+                    if (enable) gate.strengthen("protection") { vm.setProtection(true) } else gate.protect("Turn off protection", Undo("protection")) { vm.setProtection(false) }
                 },
                 onPause = { m -> gate.protect("Pause protection for $m min") { vm.pause(m) } },
                 onResume = { vm.resume() },

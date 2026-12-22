@@ -58,6 +58,25 @@ class ProtectionGuard(
 
     suspend fun hasPartners(): Boolean = partnerDao.getAll().isNotEmpty()
 
+    /**
+     * True when the protected change described by [undo] only undoes a change made in the last
+     * [com.shieldhero.app.domain.UndoWindow.WINDOW_MS] (a rule just added, a switch just turned on...),
+     * so it can run without the unlock. Never while Strict Mode (or a strict profile) is on.
+     * A recorded change that is used is consumed.
+     */
+    suspend fun undoOpen(undo: com.shieldhero.app.domain.Undo, now: Long = System.currentTimeMillis()): Boolean {
+        if (isStrictActive(now)) return false
+        if (com.shieldhero.app.domain.UndoWindow.isOpen(undo.createdAt, now)) return true
+        val raw = settings.current().recentChanges
+        val hit = undo.keys.firstNotNullOfOrNull { k -> com.shieldhero.app.domain.UndoWindow.find(raw, k, now)?.takeIf { undo.allows(it.value) } }
+            ?: return false
+        settings.consumeChange(hit.key, now)
+        return true
+    }
+
+    /** Notes a change that made protection stronger, so it can be undone for a few minutes without the unlock. */
+    suspend fun recordChange(key: String, value: String = "", now: Long = System.currentTimeMillis()) = settings.recordChange(key, value, now)
+
     /** Always built-in sentences: a custom text could be made trivially short. */
     fun challengeText(): String = StrictModePolicy.generateChallenge()
 

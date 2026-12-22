@@ -60,6 +60,8 @@ data class AppSettings(
     val safeApps: Set<String> = emptySet(),
     /** Scroll-limited apps (rule package) whose chats don't use up the limit; only feed time counts. */
     val messagesFreeLimits: Set<String> = emptySet(),
+    /** Changes that made protection stronger in the last few minutes and can still be undone (see UndoWindow). */
+    val recentChanges: Set<String> = emptySet(),
     val vpnEnabled: Boolean = false,
     val upstreamDns: String = com.shieldhero.app.domain.FilteredDns.DEFAULT,
     // Appearance
@@ -121,6 +123,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val redditNsfwGuard = booleanPreferencesKey("reddit_nsfw_guard")
         val safeApps = stringSetPreferencesKey("safe_apps")
         val messagesFreeLimits = stringSetPreferencesKey("messages_free_limits")
+        val recentChanges = stringSetPreferencesKey("recent_changes")
         val vpnEnabled = booleanPreferencesKey("vpn_enabled")
         val upstreamDns = stringPreferencesKey("upstream_dns")
         val themeMode = stringPreferencesKey("theme_mode")
@@ -172,6 +175,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             redditNsfwGuard = this[K.redditNsfwGuard] ?: d.redditNsfwGuard,
             safeApps = this[K.safeApps] ?: d.safeApps,
             messagesFreeLimits = this[K.messagesFreeLimits] ?: d.messagesFreeLimits,
+            recentChanges = this[K.recentChanges] ?: d.recentChanges,
             vpnEnabled = this[K.vpnEnabled] ?: d.vpnEnabled,
             upstreamDns = com.shieldhero.app.domain.FilteredDns.sanitize(this[K.upstreamDns]),
             themeMode = enumOr(this[K.themeMode], d.themeMode),
@@ -273,6 +277,12 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         it[K.messagesFreeLimits] = if (free) cur + pkg else cur - pkg
     }
     suspend fun setMessagesFreeLimits(v: Set<String>) = edit { it[K.messagesFreeLimits] = v }
+    suspend fun recordChange(key: String, value: String, now: Long = System.currentTimeMillis()) = edit {
+        it[K.recentChanges] = com.shieldhero.app.domain.UndoWindow.record(it[K.recentChanges] ?: emptySet(), key, value, now)
+    }
+    suspend fun consumeChange(key: String, now: Long = System.currentTimeMillis()) = edit {
+        it[K.recentChanges] = com.shieldhero.app.domain.UndoWindow.consume(it[K.recentChanges] ?: emptySet(), key, now)
+    }
     suspend fun setContentSensitivity(v: ContentSensitivity) = edit { it[K.contentSensitivity] = v.name }
     suspend fun setVpnEnabled(v: Boolean) = edit { it[K.vpnEnabled] = v }
     suspend fun setUpstreamDns(v: String) = edit { it[K.upstreamDns] = com.shieldhero.app.domain.FilteredDns.sanitize(v) }

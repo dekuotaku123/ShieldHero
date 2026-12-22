@@ -1,5 +1,6 @@
 package com.shieldhero.app.ui.focus
 
+import com.shieldhero.app.domain.Undo
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -102,12 +103,12 @@ fun ProfileEditorScreen(profileId: Long, onBack: () -> Unit, onManageRules: (Lon
             BentoCard(Modifier.fillMaxWidth()) {
                 SwitchRow(
                     "Active now", p.manualActive,
-                    { on -> if (on) vm.updateProfile(p.copy(manualActive = true)) else gate.protect("Deactivate ${p.name}") { vm.updateProfile(p.copy(manualActive = false)) } },
+                    { on -> if (on) gate.strengthen("profileon:${p.id}") { vm.updateProfile(p.copy(manualActive = true)) } else gate.protect("Deactivate ${p.name}", Undo("profileon:${p.id}")) { vm.updateProfile(p.copy(manualActive = false)) } },
                     subtitle = "Turn on manually, in addition to its schedules and focus sessions",
                 )
                 SwitchRow(
                     "Strict profile", p.strict,
-                    { on -> if (on) vm.updateProfile(p.copy(strict = true)) else gate.protect("Make ${p.name} non-strict") { vm.updateProfile(p.copy(strict = false)) } },
+                    { on -> if (on) gate.strengthen("profilestrict:${p.id}") { vm.updateProfile(p.copy(strict = true)) } else gate.protect("Make ${p.name} non-strict", Undo("profilestrict:${p.id}")) { vm.updateProfile(p.copy(strict = false)) } },
                     subtitle = "While this profile is active, Strict Mode protections apply",
                 )
             }
