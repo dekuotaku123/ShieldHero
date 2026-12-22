@@ -192,3 +192,5 @@ reddit.com/r/QuitVaping
 reddit.com/r/ProblemGambling
 reddit.com/r/NoSurf
 reddit.com/r/DopamineDetox
+# ShieldHero's own website: it explains what gets blocked, so its text is full of the blocked words.
+dekuotaku123.github.io/ShieldHero

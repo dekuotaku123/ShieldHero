@@ -394,6 +394,16 @@ object BuiltInLists {
         "blogspot.com", "wordpress.com", "archive.org", "amazon.com", "amazon.in",
     )
 
+    /**
+     * ShieldHero's own website explains what the app blocks, so its text is full of the words the page scan looks
+     * for. Its pages are never scanned (the domain lists and DNS filter still apply as usual).
+     */
+    fun isShieldHeroSite(url: String): Boolean {
+        val u = url.trim().lowercase().substringAfter("://")
+        return u == "dekuotaku123.github.io/shieldhero" || u.startsWith("dekuotaku123.github.io/shieldhero/") ||
+            u.startsWith("dekuotaku123.github.io/shieldhero?") || u.startsWith("dekuotaku123.github.io/shieldhero#")
+    }
+
     fun isGeneralPurpose(rootDomain: String): Boolean =
         rootDomain in generalPurposeDomains || rootDomain.startsWith("google.") || rootDomain.startsWith("bing.")
 

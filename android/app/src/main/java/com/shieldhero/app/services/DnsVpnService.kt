@@ -113,7 +113,7 @@ class DnsVpnService : VpnService() {
     }
 
     private fun forward(output: FileOutputStream, udp: DnsPacket.UdpPacket) {
-        val upstream = applicationContext.container.engine.settings()?.upstreamDns ?: "1.1.1.1"
+        val upstream = applicationContext.container.engine.settings()?.upstreamDns ?: com.shieldhero.app.domain.FilteredDns.DEFAULT
         try {
             DatagramSocket().use { socket ->
                 protect(socket)

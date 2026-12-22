@@ -421,7 +421,7 @@ class ShieldAccessibilityService : AccessibilityService() {
      * but at most every [SCAN_INTERVAL_MS] and [MAX_SCANS_PER_URL] times in total.
      */
     private fun maybeScanPage(pkg: String, root: AccessibilityNodeInfo, url: String, policy: ActivePolicy, sensitivity: ContentSensitivity, now: Long) {
-        if (policy.isAllowlisted(url)) return
+        if (policy.isAllowlisted(url) || BuiltInLists.isShieldHeroSite(url)) return
         val host = policy.rootDomain(url) ?: return
         if (url != scanUrl) { scanUrl = url; scanCount = 0; lastScanAt = 0L }
         if (scanInFlight || scanCount >= MAX_SCANS_PER_URL || now - lastScanAt < SCAN_INTERVAL_MS) return
