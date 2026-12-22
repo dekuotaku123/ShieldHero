@@ -32,7 +32,7 @@
   .g3 { grid-template-columns: repeat(3, 1fr); }
   @media (max-width: 760px) { .g-hero, .g3 { grid-template-columns: 1fr; } }
   .card { border-radius: var(--r); padding: 22px; background: var(--tile); border: var(--bw) solid var(--ink); box-shadow: var(--shadow); }
-  .hero { background: var(--purple); position: relative; overflow: hidden; min-height: 250px; }
+  .hero { background: var(--purple); position: relative; overflow: hidden; min-height: 250px; display: flex; flex-direction: column; }
   .hero.off { background: var(--pink); }
   .hero .big { font-size: 46px; font-weight: 800; line-height: 1.02; margin: 8px 0 10px; }
   .hero .tileicon { position: absolute; right: 22px; top: 22px; width: 84px; height: 84px; border-radius: var(--r); background: var(--yellow); border: var(--bw) solid var(--ink); box-shadow: var(--shadow); display: grid; place-items: center; transform: rotate(6deg); }
@@ -40,7 +40,7 @@
   .hero p { max-width: 62%; margin: 0; font-weight: 500; }
   .hero .sub { color: var(--ink) !important; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .hero .row { position: absolute; left: 22px; right: 22px; bottom: 22px; }
+  .hero .row { margin-top: auto; padding-top: 16px; }
   button {
     font: inherit; font-weight: 700; color: var(--ink); background: var(--tile);
     border: var(--bw) solid var(--ink); border-radius: 10px; padding: 8px 16px; cursor: pointer;
