@@ -22,6 +22,7 @@ class ShieldApp : Application() {
         container.scope.launch {
             container.settings.migrateStrictLock()
             container.settings.capLongLocks()
+            container.settings.startLegacyLimitGrace()
         }
         // Shared lists from GitHub: soon after start if the last check is over 3 hours old.
         container.scope.launch {

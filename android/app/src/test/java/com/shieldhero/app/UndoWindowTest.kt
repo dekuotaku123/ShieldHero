@@ -42,6 +42,20 @@ class UndoWindowTest {
         assertNull(UndoWindow.find(raw, "quota:7", t0 + 10 * min + 1))
     }
 
+    @Test fun blocksFromBeforeScrollLimitCanBecomeALimitOnce() {
+        val before = UndoWindow.LIMITS_FEATURE_AT - 3_600_000L
+        val after = UndoWindow.LIMITS_FEATURE_AT + 1
+        val now = UndoWindow.LIMITS_FEATURE_AT + 5 * 3_600_000L
+        val grace = now + 3_600_000L
+        assertTrue(UndoWindow.legacyLimitAllowed(before, 30, grace, now))
+        assertTrue(UndoWindow.legacyLimitAllowed(before, 60, grace, now))
+        assertFalse(UndoWindow.legacyLimitAllowed(before, 61, grace, now))      // at most an hour a day
+        assertFalse(UndoWindow.legacyLimitAllowed(before, 0, grace, now))       // removing the block isn't covered
+        assertFalse(UndoWindow.legacyLimitAllowed(after, 30, grace, now))       // made when limits already existed
+        assertFalse(UndoWindow.legacyLimitAllowed(before, 30, now, now))        // the one-day window is over
+        assertFalse(UndoWindow.legacyLimitAllowed(before, 30, 0L, now))         // window never opened
+    }
+
     @Test fun closedChangesAreDroppedAndOddValuesSurvive() {
         var raw = UndoWindow.record(emptySet(), "cat:adult", "", t0)
         raw = UndoWindow.record(raw, "rule|with|pipes", "a:b|c", t0 + 11 * min)

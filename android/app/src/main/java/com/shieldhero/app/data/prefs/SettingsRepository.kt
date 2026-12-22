@@ -62,6 +62,8 @@ data class AppSettings(
     val messagesFreeLimits: Set<String> = emptySet(),
     /** Changes that made protection stronger in the last few minutes and can still be undone (see UndoWindow). */
     val recentChanges: Set<String> = emptySet(),
+    /** End of the one-time window for turning pre-1.4.8 blocks into time limits (see UndoWindow.LIMITS_FEATURE_AT). */
+    val legacyLimitGraceUntil: Long = 0,
     val vpnEnabled: Boolean = false,
     val upstreamDns: String = com.shieldhero.app.domain.FilteredDns.DEFAULT,
     // Appearance
@@ -124,6 +126,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val safeApps = stringSetPreferencesKey("safe_apps")
         val messagesFreeLimits = stringSetPreferencesKey("messages_free_limits")
         val recentChanges = stringSetPreferencesKey("recent_changes")
+        val legacyLimitGraceUntil = longPreferencesKey("legacy_limit_grace_until")
         val vpnEnabled = booleanPreferencesKey("vpn_enabled")
         val upstreamDns = stringPreferencesKey("upstream_dns")
         val themeMode = stringPreferencesKey("theme_mode")
@@ -176,6 +179,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             safeApps = this[K.safeApps] ?: d.safeApps,
             messagesFreeLimits = this[K.messagesFreeLimits] ?: d.messagesFreeLimits,
             recentChanges = this[K.recentChanges] ?: d.recentChanges,
+            legacyLimitGraceUntil = this[K.legacyLimitGraceUntil] ?: d.legacyLimitGraceUntil,
             vpnEnabled = this[K.vpnEnabled] ?: d.vpnEnabled,
             upstreamDns = com.shieldhero.app.domain.FilteredDns.sanitize(this[K.upstreamDns]),
             themeMode = enumOr(this[K.themeMode], d.themeMode),
@@ -231,6 +235,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         StrictModePolicy.migratedStrictUntil(it[K.strictEnabled] ?: false, it[K.commitmentUntil] ?: 0L, now)?.let { until ->
             it[K.commitmentUntil] = until
         }
+    }
+
+    /** Once, on the first start of 1.5.2 or later: opens the one-day window for turning old blocks into time limits. */
+    suspend fun startLegacyLimitGrace(now: Long = System.currentTimeMillis()) = edit {
+        if ((it[K.legacyLimitGraceUntil] ?: 0L) == 0L) it[K.legacyLimitGraceUntil] = now + com.shieldhero.app.domain.UndoWindow.LEGACY_GRACE_MS
     }
 
     /** Shortens any lock left over from older versions to the two-day maximum. */

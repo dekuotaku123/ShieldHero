@@ -67,6 +67,7 @@ class ProtectionGuard(
     suspend fun undoOpen(undo: com.shieldhero.app.domain.Undo, now: Long = System.currentTimeMillis()): Boolean {
         if (isStrictActive(now)) return false
         if (com.shieldhero.app.domain.UndoWindow.isOpen(undo.createdAt, now)) return true
+        if (undo.legacyMinutes > 0 && com.shieldhero.app.domain.UndoWindow.legacyLimitAllowed(undo.createdAt, undo.legacyMinutes, settings.current().legacyLimitGraceUntil, now)) return true
         val raw = settings.current().recentChanges
         val hit = undo.keys.firstNotNullOfOrNull { k -> com.shieldhero.app.domain.UndoWindow.find(raw, k, now)?.takeIf { undo.allows(it.value) } }
             ?: return false

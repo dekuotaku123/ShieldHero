@@ -257,7 +257,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                 BlockTab.APPS -> {
                     appsSection(
                         inProfile.filter { it.type == RuleType.APP && it.quotaMinutes == 0 && matches(it) }, limits = false,
-                        c.installedApps, usedToday, chatsFree, now, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it }, onBlockFully = {},
+                        c.installedApps, usedToday, chatsFree, now, settings?.legacyLimitGraceUntil ?: 0L, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it }, onBlockFully = {},
                     )
                 }
                 BlockTab.LIMITS -> {
@@ -271,7 +271,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                     }
                     appsSection(
                         inProfile.filter { it.type == RuleType.APP && it.quotaMinutes > 0 && matches(it) }, limits = true,
-                        c.installedApps, usedToday, chatsFree, now, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it },
+                        c.installedApps, usedToday, chatsFree, now, settings?.legacyLimitGraceUntil ?: 0L, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it },
                         onBlockFully = { r -> gate.strengthen("quota:${r.id}" to "${r.quotaMinutes}") { vm.setQuota(r, 0) } }, // stronger: no unlock, undoable
                     )
                 }
@@ -387,9 +387,11 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
             val apply = { vm.setMessagesFree(rule.value, free); vm.setQuota(rule, minutes) }
             // Undo without the unlock: back to a limit set in the last 10 minutes (or giving time to an app
             // just added to the blocklist), or freeing chats again right after counting them.
+            // A block made before Scroll limit existed may become a limit of up to an hour, once (see UndoWindow).
+            val legacy = if (rule.quotaMinutes == 0) minutes else 0
             val undo = when {
-                moreTime && freesChats -> Undo(createdAt = rule.createdAt)
-                moreTime -> Undo(listOf("quota:${rule.id}"), rule.createdAt) { old -> minutes <= (old.toIntOrNull() ?: 0) }
+                moreTime && freesChats -> Undo(createdAt = rule.createdAt, legacyMinutes = legacy)
+                moreTime -> Undo(listOf("quota:${rule.id}"), rule.createdAt, legacy) { old -> minutes <= (old.toIntOrNull() ?: 0) }
                 else -> Undo("chats:${rule.value}")
             }
             if (moreTime || freesChats) gate.protect(label, undo) { apply() }
@@ -411,6 +413,7 @@ private fun LazyListScope.appsSection(
     usedToday: Map<String, Int>,
     chatsFree: Set<String>,
     now: Long,
+    legacyUntil: Long,
     onToggle: (RuleEntity, Boolean) -> Unit,
     onDelete: (RuleEntity) -> Unit,
     onQuota: (RuleEntity) -> Unit,
@@ -447,6 +450,9 @@ private fun LazyListScope.appsSection(
                         } else "Always blocked",
                         style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink,
                     )
+                }
+                legacyHint(r, legacyUntil, now)?.let { hint ->
+                    Text(hint, style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp).testTag("rule_legacy_${r.value}"))
                 }
                 undoHint(r, now)?.let { hint ->
                     Text(hint, style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp).testTag("rule_undo_${r.value}"))
@@ -486,6 +492,14 @@ private fun CardPill(text: String, color: Color, modifier: Modifier = Modifier, 
     Surface(onClick = onClick, shape = CircleShape, color = color.copy(alpha = 0.55f), modifier = modifier) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = TaskCards.Ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
     }
+}
+
+/** For a block made before Scroll limit existed, during the one-time window after updating. */
+internal fun legacyHint(r: RuleEntity, graceUntil: Long, now: Long): String? {
+    if (r.quotaMinutes != 0 || !UndoWindow.legacyLimitAllowed(r.createdAt, UndoWindow.LEGACY_MAX_MINUTES, graceUntil, now)) return null
+    val left = ((graceUntil - now) / 3_600_000L).coerceAtLeast(0)
+    val time = if (left >= 1) "$left more hours" else "less than an hour"
+    return "Blocked before time limits existed: tap \"Give time\" to set up to ${UndoWindow.LEGACY_MAX_MINUTES} min a day without unlocking ($time)"
 }
 
 /** "Just added: you can remove it without unlocking for 8 more min" while the undo window is open. */

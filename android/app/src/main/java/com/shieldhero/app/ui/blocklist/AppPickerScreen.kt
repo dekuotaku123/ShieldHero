@@ -143,7 +143,7 @@ fun AppPickerScreen(profileId: Long, limits: Boolean = false, onBack: () -> Unit
             limitFor = null
             // Giving a blocklisted app any time weakens protection, so it needs an unlock; a new app doesn't.
             val rule = rules.firstOrNull { it.type == RuleType.APP && it.value == app.packageName && it.profileId == profileId }
-            val undo = Undo(listOf("quota:${rule?.id}"), rule?.createdAt ?: 0L) { old -> minutes <= (old.toIntOrNull() ?: 0) }
+            val undo = Undo(listOf("quota:${rule?.id}"), rule?.createdAt ?: 0L, if (current == 0) minutes else 0) { old -> minutes <= (old.toIntOrNull() ?: 0) }
             if (current == 0) gate.protect("Move ${app.label} to Scroll limit", undo) { vm.setMessagesFree(app.packageName, free); vm.setQuotaFor(app.packageName, minutes) }
             else { vm.setMessagesFree(app.packageName, free); vm.limitApp(app, minutes) }
         }

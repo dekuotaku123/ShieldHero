@@ -11,6 +11,20 @@ package com.shieldhero.app.domain
  */
 object UndoWindow {
     const val WINDOW_MS = 10 * 60_000L
+
+    /**
+     * Scroll limit (daily time allowance) arrived in 1.4.8, published at this moment. Apps blocked before it
+     * could only be blocked fully, even when a time limit was meant (e.g. "Instagram, 30 minutes"). Once, in
+     * the first [LEGACY_GRACE_MS] after updating to 1.5.2 or later, such a block can be turned into a limit
+     * of at most [LEGACY_MAX_MINUTES] a day without the unlock (never in Strict Mode, never removed outright).
+     */
+    const val LIMITS_FEATURE_AT = 1_797_951_388_000L // 2026-12-22T14:56:28Z, v1.4.8
+    const val LEGACY_GRACE_MS = 24 * 3_600_000L
+    const val LEGACY_MAX_MINUTES = 60
+
+    /** True when an always-blocked rule made at [createdAt] may get [minutes] a day without the unlock, given the grace end. */
+    fun legacyLimitAllowed(createdAt: Long, minutes: Int, graceUntil: Long, now: Long): Boolean =
+        createdAt in 1 until LIMITS_FEATURE_AT && minutes in 1..LEGACY_MAX_MINUTES && now < graceUntil
     private const val SEP = '\u001F'
 
     data class Change(val key: String, val value: String, val at: Long)
@@ -51,6 +65,12 @@ object UndoWindow {
  * Describes how a protected change could be an undo: of a rule created at [createdAt], or of a
  * recorded change under one of [keys] whose stored value passes [allows] (e.g. "new limit <= old").
  */
-class Undo(val keys: List<String> = emptyList(), val createdAt: Long = 0L, val allows: (String) -> Boolean = { true }) {
-    constructor(key: String, allows: (String) -> Boolean = { true }) : this(listOf(key), 0L, allows)
+class Undo(
+    val keys: List<String> = emptyList(),
+    val createdAt: Long = 0L,
+    /** Turning a block made before Scroll limit existed into a limit of [legacyMinutes] (see UndoWindow.LIMITS_FEATURE_AT); 0 = not this case. */
+    val legacyMinutes: Int = 0,
+    val allows: (String) -> Boolean = { true },
+) {
+    constructor(key: String, allows: (String) -> Boolean = { true }) : this(listOf(key), 0L, 0, allows)
 }
