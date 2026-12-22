@@ -96,6 +96,35 @@ object XiaomiAutostart {
         intents(context).firstOrNull { context.packageManager.resolveActivity(it, 0) != null } ?: Permissions.appDetailsIntent(context)
 }
 
+/**
+ * Xiaomi's own per-app battery setting (App info → Battery saver: "No restrictions", "Battery saver",
+ * "Restrict background activity"). MIUI keeps it apart from Android's battery-optimisation list and
+ * often drops apps from that list, so "No restrictions" can be on while Android still reports the app
+ * as optimised. No API reads it: the accessibility service notes the choice whenever that page shows.
+ */
+object MiuiBattery {
+    private const val PREFS = "miui_battery"
+    private const val KEY_NO_RESTRICTIONS = "no_restrictions"
+    private val PAGE = ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
+
+    fun noRestrictions(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_NO_RESTRICTIONS, false)
+
+    fun record(context: Context, noRestrictions: Boolean) {
+        if (noRestrictions == noRestrictions(context)) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NO_RESTRICTIONS, noRestrictions).apply()
+    }
+
+    /** ShieldHero's own battery page on MIUI, if this build lets other apps open it. */
+    fun pageIntent(context: Context): Intent? {
+        val intent = Intent().setComponent(PAGE)
+            .putExtra("package_name", context.packageName)
+            .putExtra("package_label", context.getString(com.shieldhero.app.R.string.app_name))
+        val info = runCatching { context.packageManager.resolveActivity(intent, 0)?.activityInfo }.getOrNull()
+        return if (info?.exported == true) intent else null
+    }
+}
+
 object Permissions {
     fun isGranted(context: Context, item: SetupItem): Boolean = when (item) {
         SetupItem.ACCESSIBILITY -> isAccessibilityEnabled(context)
@@ -103,7 +132,8 @@ object Permissions {
         SetupItem.NOTIFICATIONS -> NotificationManagerCompat.from(context).areNotificationsEnabled()
         SetupItem.USAGE -> hasUsageAccess(context)
         SetupItem.DEVICE_ADMIN -> isAdminActive(context)
-        SetupItem.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+        SetupItem.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) ||
+            (XiaomiAutostart.isXiaomi() && MiuiBattery.noRestrictions(context))
         SetupItem.VPN -> VpnService.prepare(context) == null
         SetupItem.AUTOSTART -> XiaomiAutostart.isEnabled(context)
     }
@@ -146,7 +176,9 @@ object Permissions {
                 .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent(context))
                 .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Prevents ShieldHero from being uninstalled on impulse.")
             @Suppress("BatteryLife")
-            SetupItem.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
+            // Xiaomi: its own "No restrictions" page; Android's dialog there doesn't stick.
+            SetupItem.BATTERY -> (if (XiaomiAutostart.isXiaomi()) MiuiBattery.pageIntent(context) else null)
+                ?: Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
             SetupItem.VPN -> VpnService.prepare(context)
             SetupItem.AUTOSTART -> XiaomiAutostart.bestIntent(context)
         }

@@ -449,6 +449,32 @@ object BuiltInLists {
     val usagePageCues = listOf("usage access", "usage data access", "permit usage")
     val notificationPageCues = listOf("allow notifications", "show notifications", "all shieldhero notifications")
 
+    /**
+     * An app's own battery page, where it can be moved off "No restrictions" / "Unrestricted" so the
+     * phone may kill it in the background. Matched by two of its choices side by side, so App info
+     * (which shows only the current choice as a summary) never counts.
+     */
+    private val batteryChoicePairs = listOf(
+        // MIUI / HyperOS (App info → Battery saver)
+        "no restrictions" to "restrict background",
+        // Android 12+ Pixel, Samsung, most others (App info → App battery usage / Battery)
+        "unrestricted" to "optimized",
+        "unrestricted" to "optimised",
+        // Older Android: the per-app battery optimisation dialog
+        "don't optimize" to "optimize",
+        "don't optimise" to "optimise",
+        "don’t optimize" to "optimize",
+        "don’t optimise" to "optimise",
+    )
+
+    /** [text] is lower-case screen text. */
+    fun isBatteryChoicePage(text: String): Boolean =
+        batteryChoicePairs.any { (a, b) -> text.contains(a) && text.replace(a, " ").contains(b) }
+
+    /** The selected battery option (lower-case label) leaves the app free to run in the background. */
+    fun isUnrestrictedChoice(label: String): Boolean =
+        listOf("no restriction", "unrestricted", "don't optimi", "don’t optimi", "not optimi").any { label.contains(it) }
+
     /** The Private DNS dialog (AOSP, Samsung, MIUI wording). */
     val privateDnsCues = listOf("private dns provider hostname", "hostname of dns provider", "private dns mode", "dns provider hostname")
 

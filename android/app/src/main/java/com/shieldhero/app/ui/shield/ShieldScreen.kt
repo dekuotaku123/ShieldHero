@@ -141,8 +141,9 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
     com.shieldhero.app.ui.common.VisibleTicker(1_000) { now = System.currentTimeMillis() }
     var missing by remember { mutableStateOf(emptyList<SetupItem>()) }
     LifecycleResumeEffect(Unit) {
+        val excused = com.shieldhero.app.services.PermissionWatchdog.excusedAfterUpdate(context)
         missing = Permissions.applicableItems().filter {
-            (it.required || it == SetupItem.AUTOSTART) && !Permissions.isGranted(context, it)
+            (it.required || it == SetupItem.AUTOSTART) && it.name !in excused && !Permissions.isGranted(context, it)
         }
         onPauseOrDispose { }
     }

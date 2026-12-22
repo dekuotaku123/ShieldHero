@@ -26,6 +26,7 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (action == Intent.ACTION_MY_PACKAGE_REPLACED) PermissionWatchdog.onAppUpdated(context.applicationContext)
                 restore(context.applicationContext)
             } finally {
                 pending.finish()

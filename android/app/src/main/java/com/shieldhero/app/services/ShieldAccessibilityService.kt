@@ -359,6 +359,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         if (root.packageName?.toString() != pkg) return
 
         if (pkg in BuiltInLists.settingsPackages) {
+            // Before the guard looks: once "No restrictions" is noted, the same read locks the page.
+            if (XiaomiAutostart.isXiaomi()) noteMiuiBatteryChoice()
             if (guardActive(now)) requestSettingsCheck()
             return
         }
@@ -727,6 +729,18 @@ class ShieldAccessibilityService : AccessibilityService() {
         val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
         val mentionsUs = text.contains(appName)
         val killDialog = BuiltInLists.tamperDialogCues.any { text.contains(it) } || text.contains("stop $appName") || text.contains("turn off $appName")
+        // ShieldHero's battery page once it is on "No restrictions": every other choice lets the phone
+        // kill protection in the background, so it is locked even while other permissions are missing.
+        // Some phones don't repeat the app name there, so having just come from ShieldHero's App info counts.
+        // The option ticked on screen decides; Android's own flag only when no option can be read
+        // (MIUI may report the app as optimised while "No restrictions" is chosen, and the reverse).
+        if (BuiltInLists.isBatteryChoicePage(text) && (mentionsUs || now - ownPageSeenAt < OWN_PAGE_MEMORY_MS)) {
+            val choice = checkedChoiceText(root)
+            if (choice != null && XiaomiAutostart.isXiaomi()) MiuiBattery.record(this, BuiltInLists.isUnrestrictedChoice(choice))
+            val unrestricted = if (choice != null) BuiltInLists.isUnrestrictedChoice(choice)
+            else runCatching { Permissions.isGranted(this, SetupItem.BATTERY) }.getOrDefault(false)
+            if (unrestricted) return true
+        }
         if (!mentionsUs) {
             // Confirmation dialogs often don't repeat the app name: they count only if our page was the one just open.
             if (killDialog && now - ownPageSeenAt < OWN_PAGE_MEMORY_MS) return true
@@ -754,6 +768,52 @@ class ShieldAccessibilityService : AccessibilityService() {
             (BuiltInLists.usagePageCues.any { text.contains(it) } && granted(SetupItem.USAGE)) ||
             (BuiltInLists.notificationPageCues.any { text.contains(it) } && granted(SetupItem.NOTIFICATIONS))
     }
+
+    /**
+     * Xiaomi: on ShieldHero's battery page, note whether "No restrictions" is the chosen option, as
+     * MIUI keeps that apart from Android's battery-optimisation state (see [MiuiBattery]).
+     * Runs on [guardWorker], ahead of any settings check queued after it.
+     */
+    private fun noteMiuiBatteryChoice() {
+        val now = SystemClock.uptimeMillis()
+        if (now - batteryNoteAt < BATTERY_NOTE_MS) return
+        batteryNoteAt = now
+        runCatching {
+            guardWorker.execute {
+                runCatching {
+                    val root = rootInActiveWindow ?: return@execute
+                    if (root.packageName?.toString() !in BuiltInLists.settingsPackages) return@execute
+                    val text = collectText(root).lowercase()
+                    if (!BuiltInLists.isBatteryChoicePage(text)) return@execute
+                    val appName = getString(com.shieldhero.app.R.string.app_name).lowercase()
+                    if (!text.contains(appName) && System.currentTimeMillis() - ownPageSeenAt >= OWN_PAGE_MEMORY_MS) return@execute
+                    val choice = checkedChoiceText(root) ?: return@execute
+                    MiuiBattery.record(this, BuiltInLists.isUnrestrictedChoice(choice))
+                    PermissionWatchdog.checkAsync(this)
+                }
+            }
+        }
+    }
+
+    /** Label of the selected radio option on screen (the option row's text when the button itself has none). */
+    private fun checkedChoiceText(root: AccessibilityNodeInfo): String? {
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < 300) {
+            val n = stack.removeLast()
+            visited++
+            if (n.isCheckable && n.isChecked && n.isVisibleToUser) {
+                val own = listOfNotNull(n.text, n.contentDescription).joinToString(" ").trim()
+                val label = own.ifEmpty { n.parent?.let { collectText(it, maxNodes = 20) }.orEmpty().trim() }
+                return label.lowercase().ifEmpty { null }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+        }
+        return null
+    }
+
+    @Volatile private var batteryNoteAt = 0L
 
     private fun hasCheckedSwitch(root: AccessibilityNodeInfo): Boolean {
         val stack = ArrayDeque<AccessibilityNodeInfo>()
@@ -855,6 +915,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val NO_URL_GRACE_MS = 3_000L
         private const val TAMPER_RECHECK_MS = 700L
         private const val OWN_PAGE_MEMORY_MS = 60_000L
+        private const val BATTERY_NOTE_MS = 300L
         private const val SETTINGS_DEBOUNCE_MS = 40L
         private const val SETTINGS_WATCH_MS = 800L
         private const val TAMPER_MIN_GAP_MS = 450L

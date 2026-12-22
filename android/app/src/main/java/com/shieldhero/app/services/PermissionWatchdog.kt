@@ -25,18 +25,46 @@ object PermissionWatchdog {
     const val NOTIFICATION_ID = 1006
     private const val PREFS = "permission_watchdog"
     private const val KEY_SEEN = "granted_once"
+    private const val KEY_UPDATED_AT = "updated_at"
     private val executor = Executors.newSingleThreadExecutor()
+
+    /**
+     * After an app update Android keeps every permission, but for a short while some read as off
+     * (the accessibility service and DNS filter are still restarting; Xiaomi re-checks its own
+     * settings). Within this window nothing granted before counts as lost: no alert, no Settings
+     * screen reopened. A check right after the window reports anything that really is off.
+     */
+    const val UPDATE_SETTLE_MS = 3 * 60_000L
+
+    /** Called once the new version is installed (MY_PACKAGE_REPLACED). */
+    fun onAppUpdated(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_UPDATED_AT, System.currentTimeMillis()).apply()
+        checkAsync(context, delayMs = UPDATE_SETTLE_MS + 5_000)
+    }
+
+    /** Items granted before an update that is still settling: not to be asked for again yet. */
+    fun excusedAfterUpdate(context: Context, now: Long = System.currentTimeMillis()): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
+        if (!settling(updatedAt, now)) return emptySet()
+        return prefs.getStringSet(KEY_SEEN, emptySet()).orEmpty()
+    }
+
+    /** [updatedAt] is when the last update was installed (0 if never). */
+    fun settling(updatedAt: Long, now: Long): Boolean = updatedAt > 0 && now >= updatedAt && now - updatedAt < UPDATE_SETTLE_MS
 
     fun missing(context: Context): List<SetupItem> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val seen = prefs.getStringSet(KEY_SEEN, emptySet()).orEmpty()
+        val excused = excusedAfterUpdate(context)
         val items = Permissions.applicableItems()
         val granted = items.filter { runCatching { Permissions.isGranted(context, it) }.getOrDefault(true) }.toSet()
         val nowSeen = seen + granted.map { it.name }
         if (nowSeen != seen) prefs.edit().putStringSet(KEY_SEEN, nowSeen).apply()
         val vpnWanted = context.container.engine.settings()?.vpnEnabled == true
         return items.filter { item ->
-            item !in granted && when (item) {
+            item !in granted && item.name !in excused && when (item) {
                 SetupItem.VPN -> vpnWanted
                 SetupItem.AUTOSTART -> XiaomiAutostart.state(context) == XiaomiAutostart.State.DENIED || item.name in seen
                 else -> item.required || item.name in seen
