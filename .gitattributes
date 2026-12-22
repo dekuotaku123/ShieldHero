@@ -19,3 +19,7 @@ linux/data/** text eol=lf
 *.jar binary
 *.keystore binary
 *.jks binary
+*.bin binary
+*.woff2 binary
+*.woff binary
+*.wasm binary

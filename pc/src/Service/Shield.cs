@@ -19,6 +19,8 @@ namespace ShieldHeroPC
         public readonly BrowserGuard Browsers = new BrowserGuard();
         public readonly ExtGuard Ext = new ExtGuard();
         public readonly List<string> BuiltIn;
+        /// <summary>Shared blocklist and whitelist from GitHub (also used by ShieldHero Android and Linux).</summary>
+        public readonly ListSync Lists;
         readonly object gate = new object();
         Timer timer;
         Settings settings;
@@ -33,6 +35,8 @@ namespace ShieldHeroPC
             BuiltIn = HostsGuard.LoadDomains(Path.Combine(Paths.InstallDir, "adult-domains.txt"));
             hosts = new HostsGuard(BuiltIn);
             settings = Store.Load();
+            Lists = new ListSync(Paths.DataDir, HostsGuard.LoadDomains(Path.Combine(Paths.InstallDir, "whitelist-builtin.txt")), BuiltIn);
+            Lists.Changed = () => Kick(0);
         }
 
         public static long Now { get { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); } }
@@ -66,6 +70,7 @@ namespace ShieldHeroPC
                 var s = settings;
                 bool active = s.Active(now);
                 bool changed = lastActive != active;
+                if (!dryRun) Lists.MaybeCheck(now, false);   // GitHub lists: every 3 h, in the background
                 if (changed && !dryRun)
                 {
                     Log.Write(active ? "Protection is ON" : (s.Enabled ? "Protection paused until " + DateTimeOffset.FromUnixTimeMilliseconds(s.PausedUntil).ToLocalTime().ToString("HH:mm") : "Protection is OFF"));
@@ -76,18 +81,17 @@ namespace ShieldHeroPC
                 dns.Enforce(active && s.LockDns, dryRun, report);
                 bool extReady = dryRun ? Ext.Id != null : Ext.Prepare();   // a dry run writes nothing, not even the key
                 if (report != null) report.Add("Browser extension: " + (extReady ? "ready, id " + Ext.Id : (Ext.Error != null ? "not available (" + Ext.Error + ")" : "not packed yet (the service packs it when it runs)")));
-                policies.Enforce(active, Blocked(s), extReady ? Ext.Id : null, s.ChromeEnrollToken, dryRun, report, s.StoreBlocker);
-                hosts.Enforce(active, s, dryRun, report);
+                policies.Enforce(active, Blocked(s), extReady ? Ext.Id : null, s.ChromeEnrollToken, dryRun, report);
+                hosts.Enforce(active, s, dryRun, report, Lists.Blocked());
                 // Firewall checks spawn COM calls; every 2 minutes is plenty unless the state changed.
                 if (changed || dryRun || tickCount % 8 == 0) firewall.Enforce(active && s.LockDns, dryRun, report);
 
                 Browsers.Active = active && s.BlockOtherBrowsers;
-                // Which extensions count in a browser's profiles: the store blocker (when on) and our own extension.
+                // Which extension counts in a browser's profiles: ShieldHero's own.
                 var profileIds = new Dictionary<string, string[]>();
                 foreach (var b in new[] { "Chrome", "Brave", "Edge" })
                 {
                     var ids = new List<string>();
-                    if (s.StoreBlocker && PolicyGuard.StoreBlockerId(b) != null) ids.Add(PolicyGuard.StoreBlockerId(b));
                     if (extReady) ids.Add(Ext.Id);
                     profileIds[b] = ids.ToArray();
                 }
@@ -102,8 +106,8 @@ namespace ShieldHeroPC
             finally { Monitor.Exit(gate); }
         }
 
-        /// <summary>Sites for the browser block lists (the user's own list; built-ins are in hosts).</summary>
-        static List<string> Blocked(Settings s) { return s.CustomBlocked.ToList(); }
+        /// <summary>Sites for the browser block lists: the user's own list plus the shared GitHub list (built-ins are in hosts).</summary>
+        List<string> Blocked(Settings s) { return s.CustomBlocked.Concat(Lists.Blocked()).Distinct().ToList(); }
 
         // ---- API used by the control page --------------------------------------------------------
 
@@ -121,8 +125,8 @@ namespace ShieldHeroPC
             return new Dictionary<string, object>
             {
                 { "enabled", s.Enabled }, { "pausedUntil", s.PausedUntil }, { "now", now }, { "active", s.Active(now) },
-                { "lockDns", s.LockDns }, { "blockOtherBrowsers", s.BlockOtherBrowsers }, { "storeBlocker", s.StoreBlocker },
-                { "custom", s.CustomBlocked }, { "builtInCount", BuiltIn.Count }, { "adapters", adapters },
+                { "lockDns", s.LockDns }, { "blockOtherBrowsers", s.BlockOtherBrowsers },
+                { "custom", s.CustomBlocked }, { "builtInCount", BuiltIn.Count }, { "lists", Lists.StatusInfo() }, { "adapters", adapters },
                 { "events", Log.Recent(40) }, { "challengeLines", s.ChallengeLines },
                 { "trialUntil", s.InstalledAt > 0 ? s.InstalledAt + TrialMs : 0 }, { "offWords", OffWords },
                 { "extId", Ext.Id }, { "extError", Ext.Error }, { "extFolder", ExtGuard.UnpackedDir }, { "requireExtension", s.RequireExtension },
@@ -137,7 +141,8 @@ namespace ShieldHeroPC
             bool active = s.Active(Now);
             return new Dictionary<string, object>
             {
-                { "active", active }, { "custom", active ? s.CustomBlocked : new List<string>() },
+                { "active", active }, { "custom", active ? Blocked(s) : new List<string>() },
+                { "allowPaths", active ? Lists.AllowPaths() : new List<string>() },
                 { "keywords", active ? Ext.Keywords : new List<string>() }, { "scanPages", active },
             };
         }
@@ -229,6 +234,9 @@ namespace ShieldHeroPC
                     s.Enabled = false;
                     Log.Write("Turned off with the challenge; ShieldHero PC can now be uninstalled");
                     break;
+                case "listsCheck":
+                    Lists.MaybeCheck(Now, true);
+                    return null;
                 case "on":
                     s.Enabled = true; s.PausedUntil = 0;
                     break;
@@ -237,7 +245,6 @@ namespace ShieldHeroPC
                     bool v = str("value") == "True";
                     if (str("key") == "lockDns") s.LockDns = v;
                     else if (str("key") == "blockOtherBrowsers") s.BlockOtherBrowsers = v;
-                    else if (str("key") == "storeBlocker") s.StoreBlocker = v;
                     else if (RequirableBrowsers.Contains(str("key") ?? ""))
                     {
                         s.RequireExtension.Remove(str("key"));

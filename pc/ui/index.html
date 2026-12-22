@@ -135,8 +135,7 @@
 
   <h2>Browser extension</h2>
   <div class="card">
-    <div class="toggle"><div><b>Install a store blocker automatically</b><div class="sub">Adds BlockNSFW from the Chrome Web Store or Edge Add-ons to Brave, Chrome and Edge by policy: no setup, and it can't be removed or switched off.</div></div><button class="switch" id="sw_storeBlocker"></button></div>
-    <div class="toggle"><div><b>ShieldHero extension (optional extra)</b><div class="sub" id="extSub">Adds your own sites and adult words in page text. Load it once per browser: extensions page → Developer mode → Load unpacked → the folder below.</div><div style="margin-top:8px"><code id="extFolder" style="font:600 12.5px Consolas,monospace;background:var(--yellow);border:2px solid var(--ink);border-radius:8px;padding:3px 8px;user-select:all">–</code></div></div><span class="chip" id="extChip">–</span></div>
+    <div class="toggle"><div><b>ShieldHero extension</b><div class="sub" id="extSub">Blocks porn sites, adult words, proxy and translate tricks, unsafe search engines and Reels, and blurs nude images with on-device AI. Add it once in each browser:<ol style="margin:6px 0 0 18px;padding:0;line-height:1.55"><li>Open <b>brave://extensions</b> (Chrome: <b>chrome://extensions</b>, Edge: <b>edge://extensions</b>).</li><li>Turn on <b>Developer mode</b> (top right).</li><li>Press <b>Load unpacked</b> and choose the folder below.</li></ol></div><div style="margin-top:8px"><code id="extFolder" style="font:600 12.5px Consolas,monospace;background:var(--yellow);border:2px solid var(--ink);border-radius:8px;padding:3px 8px;user-select:all">–</code></div></div><span class="chip" id="extChip">–</span></div>
     <div class="toggle"><div><b>Chrome Enterprise Core</b><div class="sub">Chrome only accepts our extension once it belongs to an organization. Create a free account at chromeenterprise.google, copy the enrollment token and paste it here.</div></div>
       <div style="display:flex;gap:6px;align-items:center"><span class="chip" id="enrollChip">–</span><input id="enrollToken" placeholder="Enrollment token" style="width:170px"><button class="b-soft" id="enrollBtn">Save</button></div></div>
     <div id="requireRows"></div>
@@ -148,6 +147,7 @@
   <h2>Your blocklist</h2>
   <div class="add"><input id="newSite" placeholder="Add a website, e.g. example.com"><button class="b-ink" id="addBtn">＋ Add</button></div>
   <div class="sites" id="sites"></div>
+  <div class="card" style="margin-top:12px"><div class="toggle"><div><b>Shared lists (GitHub)</b><div class="sub" id="listsInfo">–</div></div><button class="b-soft" id="listsBtn">Check now</button></div></div>
 
   <h2>Recent activity</h2>
   <div class="card"><div class="events" id="events"></div></div>
@@ -187,7 +187,15 @@ async function api(path, body) {
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
+function ago(ms) { if (!ms) return 'never'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
+
 function render(s) {
+  const L = s.lists || {};
+  $('listsInfo').innerHTML = `Blocklist and whitelist from <b>${L.repo || 'GitHub'}</b>, shared with ShieldHero on your phone and Linux. `
+    + `${L.blocked || 0} extra sites blocked · ${L.allowed || 0} pages whitelisted`
+    + (L.waiting ? ` · ${L.waiting} new whitelist entr${L.waiting === 1 ? 'y waits' : 'ies wait'} (next in ${Math.max(1, Math.ceil((L.nextActiveInMs || 0) / 3600000))} h)` : '')
+    + `. Checked ${ago(L.lastSuccess)}.` + (L.error ? ` <span style="color:var(--red);font-weight:700">Last check failed: ${String(L.error).replace(/[<>&]/g, '')}</span>` : '')
+    + ` New whitelist entries take effect 24 hours after they are first seen.`;
   state = s;
   const paused = s.enabled && !s.active;
   const hero = $('hero');
@@ -211,7 +219,7 @@ function render(s) {
   $('adapters').innerHTML = s.adapters.map(a => esc(a.name) + ': ' + esc(a.dns || '–')).join('<br>');
   $('builtIn').textContent = s.builtInCount;
   $('customCount').textContent = s.custom.length;
-  for (const k of ['lockDns', 'blockOtherBrowsers', 'storeBlocker']) $('sw_' + k).classList.toggle('on', !!s[k]);
+  for (const k of ['lockDns', 'blockOtherBrowsers']) $('sw_' + k).classList.toggle('on', !!s[k]);
   $('lines').value = String(s.challengeLines);
   $('sites').innerHTML = s.custom.length ? '' : '<div class="sub" style="padding:8px 4px">No sites yet. The built-in list and the family filter already cover the big ones.</div>';
   s.custom.forEach((d, i) => {
@@ -246,7 +254,7 @@ function render(s) {
     row.className = 'toggle';
     row.innerHTML = name === 'Firefox'
       ? `<div><b>Firefox: close it</b><div class="sub">Firefox only runs extensions signed by Mozilla, so it cannot run ours yet. On: Firefox is closed about 90 s after it starts.</div></div>`
-      : `<div><b>${name}: close it unless a blocker extension is running</b><div class="sub">${n ? 'Open now, with the ShieldHero extension checking in.' : ''} Closed about 90 s after it starts unless the store blocker is on in every open profile or the ShieldHero extension checks in. Started with extensions turned off: closed at once.</div></div>`;
+      : `<div><b>${name}: close it unless the ShieldHero extension is running</b><div class="sub">${n ? 'Open now, with the ShieldHero extension checking in.' : ''} Closed about 90 s after it starts unless the ShieldHero extension is on in every open profile. Started with extensions turned off: closed at once. Add the extension (steps above) before turning this on.</div></div>`;
     const sw = btn('', 'switch' + (on ? ' on' : ''), () => {
       if (!on) act('setting', { key: name, value: true });
       else challenge('Stop requiring the extension in ' + name, 'setting', { key: name, value: false });
@@ -259,6 +267,8 @@ function render(s) {
 function btn(label, cls, onClick) { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = onClick; return b; }
 
 async function refresh() { try { render(await api('/api/status')); } catch (e) { $('heroTitle').textContent = 'Service not reachable'; } }
+
+$('listsBtn').onclick = () => act('listsCheck', {}).then(() => setTimeout(refresh, 4000)).catch(() => {});
 
 async function act(action, body) {
   const r = await api('/api/do/' + action, body);
@@ -304,8 +314,8 @@ $('mOk').onclick = async () => {
   } catch (e) { $('mErr').textContent = e.message; }
 };
 
-const SWITCH_NAMES = { lockDns: 'Lock DNS', blockOtherBrowsers: 'Close other browsers', storeBlocker: 'Install a store blocker' };
-for (const k of ['lockDns', 'blockOtherBrowsers', 'storeBlocker']) {
+const SWITCH_NAMES = { lockDns: 'Lock DNS', blockOtherBrowsers: 'Close other browsers' };
+for (const k of ['lockDns', 'blockOtherBrowsers']) {
   $('sw_' + k).onclick = () => {
     const on = !state[k];
     if (on) act('setting', { key: k, value: true }); else challenge('Turn off "' + SWITCH_NAMES[k] + '"', 'setting', { key: k, value: false });

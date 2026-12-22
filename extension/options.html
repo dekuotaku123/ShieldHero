@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en" data-scheme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · ShieldHero</title>
+  <link rel="icon" href="icons/icon48.png">
+  <script src="ui/scheme.js"></script>
+  <link rel="stylesheet" href="ui/tokens.css">
+  <link rel="stylesheet" href="ui/components.css">
+  <link rel="stylesheet" href="ui/shieldhero.css">
+  <style>
+    .wrap { position: relative; max-width: 860px; margin: 0 auto; padding: 30px 24px 70px; }
+    .top { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
+    .top .sh-badge { width: 56px; height: 56px; box-shadow: var(--shadow); }
+    .top .sh-badge img { width: 44px; height: 44px; }
+    .top h1 { font-size: 34px; line-height: 1.05; margin: 0; }
+    .top .sub { color: var(--muted); font-weight: 600; }
+    .top .grow { flex: 1; min-width: 0; }
+
+    h2 { font-size: 22px; display: flex; align-items: center; gap: 10px; margin: 34px 2px 14px; }
+    h2::before { content: ""; width: 14px; height: 14px; background: var(--yellow); border: var(--bw) solid var(--ink); transform: rotate(45deg); flex: none; }
+    h2.c-teal::before { background: var(--teal); }
+    h2.c-purple::before { background: var(--purple); }
+    h2.c-red::before { background: var(--red); }
+    h2.c-blue::before { background: var(--blue); }
+    .lead { margin: -6px 2px 14px; color: var(--muted); max-width: 640px; }
+
+    .status { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; }
+    @media (max-width: 720px) { .status { grid-template-columns: 1fr; } }
+    .hero { position: relative; background: var(--purple); overflow: hidden; min-height: 170px; padding: 20px 22px; }
+    .hero.off { background: var(--pink); }
+    .hero.wait { background: var(--stone); }
+    .hero .label { font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+    .hero .big { font-family: var(--font-display); font-size: 40px; font-weight: 800; line-height: 1.02; margin: 8px 0 8px; letter-spacing: -.02em; max-width: 70%; }
+    .hero p { margin: 0; font-weight: 600; max-width: 66%; }
+    .hero .reached { margin-top: 12px; font-size: 13px; font-weight: 700; }
+    .hero .tileicon {
+      position: absolute; right: 20px; top: 20px; width: 78px; height: 78px; display: grid; place-items: center;
+      background: var(--yellow); border: var(--bw) solid var(--ink); border-radius: var(--r);
+      box-shadow: var(--shadow); transform: rotate(6deg);
+    }
+    .hero.off .tileicon { background: var(--tile); transform: rotate(-6deg); }
+    .hero .tileicon svg { width: 50px; height: 50px; }
+    .status .sh-managed { align-self: stretch; font-size: 15px; padding: 18px; }
+
+    .add { display: flex; gap: 12px; margin-bottom: 8px; }
+    .add .input { flex: 1; }
+    .add .btn { background: var(--yellow); }
+    .add-msg { min-height: 22px; margin: 4px 2px 10px; font-weight: 700; font-size: 13px; }
+    .add-msg.err { color: #C92A2A; }
+    .entries { display: grid; gap: 10px; max-height: 420px; overflow: auto; padding: 2px 8px 8px 2px; }
+    .entry {
+      display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px;
+      background: var(--tile); border: var(--bw) solid var(--ink); border-radius: var(--r); box-shadow: 3px 3px 0 var(--ink);
+    }
+    .entry b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+    .entry .sh-chip { box-shadow: none; font-size: 11.5px; }
+    .entry .sh-chip.managed { background: var(--purple); }
+    .entry .sh-chip.yours { background: var(--teal); }
+    .entry .btn { min-height: 30px; padding: 3px 12px; font-size: 13px; }
+    .empty { color: var(--muted); font-weight: 600; padding: 6px 2px; }
+    .count { margin: 0 2px 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+
+    .toggle { display: flex; align-items: center; gap: 14px; padding: 14px 2px; }
+    .toggle + .toggle { border-top: 2px dashed rgba(18,18,18,.25); }
+    .toggle .text { flex: 1; min-width: 0; }
+    .toggle .name { font-weight: 800; }
+    .toggle .desc { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+    .toggle .locked { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
+    .levels { display: flex; gap: 8px; flex-wrap: wrap; }
+    .levels button { padding: 4px 12px; font-size: 13px; }
+
+    .pages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    @media (max-width: 720px) { .pages { grid-template-columns: 1fr 1fr; } }
+    .pages a { display: block; padding: 16px; font-weight: 800; }
+    .pages a span { display: block; font-weight: 600; font-size: 13px; color: var(--ink); margin-top: 4px; }
+    .pages a:nth-child(1) { background: var(--teal); }
+    .pages a:nth-child(2) { background: var(--pink); }
+    .pages a:nth-child(3) { background: var(--blue); }
+    .pages a:nth-child(4) { background: var(--green); }
+    .pages a:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
+
+    footer { margin-top: 40px; color: var(--muted); font-size: 13px; font-weight: 600; }
+    @media (max-width: 1100px) { .sh-deco { display: none; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <span class="sh-deco" style="left:-40px;top:120px;width:16px;height:16px;background:var(--teal);transform:rotate(45deg)"></span>
+  <span class="sh-deco" style="right:-46px;top:60px;width:20px;height:20px;background:var(--red);border-radius:50%"></span>
+  <span class="sh-deco" style="right:-40px;top:420px;width:16px;height:16px;background:var(--yellow)"></span>
+  <span class="sh-deco" style="left:-48px;top:520px;width:22px;height:22px;background:var(--purple);border-radius:50%"></span>
+
+  <header class="top">
+    <div class="sh-badge"><img src="icons/icon128.png" alt=""></div>
+    <div class="grow">
+      <h1>ShieldHero settings</h1>
+      <div class="sub">Browser shield for this computer</div>
+    </div>
+    <span class="sh-chip" id="version">v–</span>
+  </header>
+
+  <section class="status">
+    <div class="sh-card hero wait" id="hero" aria-live="polite">
+      <div class="tileicon" aria-hidden="true">
+        <svg viewBox="24 20 62 66"><path fill="#111114" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="48.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><ellipse cx="63.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><path fill="#FDB45C" stroke="#111114" stroke-width="2" stroke-linejoin="round" d="M74 24.5Q75.2 30.8 81.5 32 75.2 33.2 74 39.5 72.8 33.2 66.5 32 72.8 30.8 74 24.5z"/></svg>
+      </div>
+      <div class="label">Protection</div>
+      <div class="big" id="state-title">Protected</div>
+      <p id="state-text">Adult sites, searches and images are blocked in this browser.</p>
+      <div class="reached" id="state-reached"></div>
+    </div>
+    <div class="sh-managed" role="note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 6v6c0 5-3.4 8.6-8 9.5C7.4 20.6 4 17 4 12V6z" fill="#fff" stroke="#121212" stroke-width="2" stroke-linejoin="round"/><rect x="8.6" y="10.6" width="6.8" height="5.4" rx="1" fill="#121212"/><path d="M10 10.6V9.2a2 2 0 0 1 4 0v1.4" fill="none" stroke="#121212" stroke-width="1.8"/></svg>
+      <div>Protection is managed by ShieldHero on this computer. To turn it off, use the ShieldHero app (typed challenge).</div>
+    </div>
+  </section>
+
+  <h2 id="sites" class="c-red">Blocked sites</h2>
+  <p class="lead">Add a site to block it everywhere in this browser. A site covers its subdomains; add a path (like <b>example.com/videos</b>) to block only that part.</p>
+  <div class="sh-card">
+    <form class="add" id="site-form" autocomplete="off">
+      <input class="input" id="site-input" type="text" placeholder="example.com" aria-label="Site to block" spellcheck="false">
+      <button class="btn" type="submit">Block site</button>
+    </form>
+    <div class="add-msg" id="site-msg" role="status"></div>
+    <p class="count" id="site-count"></p>
+    <div class="entries" id="site-list"></div>
+  </div>
+
+  <h2 id="words" class="c-teal">Blocked words</h2>
+  <p class="lead">A page, address or search with one of these words is blocked.</p>
+  <div class="sh-card">
+    <form class="add" id="word-form" autocomplete="off">
+      <input class="input" id="word-input" type="text" placeholder="a word or phrase" aria-label="Word to block" spellcheck="false">
+      <button class="btn" type="submit">Block word</button>
+    </form>
+    <div class="add-msg" id="word-msg" role="status"></div>
+    <p class="count" id="word-count"></p>
+    <div class="entries" id="word-list"></div>
+  </div>
+
+  <h2 id="extra" class="c-purple">Extra protection</h2>
+  <p class="lead">These can be turned on here. Once on, they stay on.</p>
+  <div class="sh-card" id="extra-list"></div>
+
+  <h2 id="gateways-group" class="c-blue">Pause first</h2>
+  <p class="lead">Places where it tends to start. Turn one on and it opens behind a short pause first.</p>
+  <div class="sh-card" id="gateway-list"></div>
+
+  <h2 id="search-group">Search pages</h2>
+  <div class="sh-card" id="search-list"></div>
+
+  <h2 id="more" class="c-teal">More</h2>
+  <nav class="pages">
+    <a class="sh-card" href="stats.html">Statistics<span>What has been blocked</span></a>
+    <a class="sh-card" href="week.html">Your week<span>The last seven days</span></a>
+    <a class="sh-card" href="focus.html">Focus<span>Hold distracting sites for a while</span></a>
+    <a class="sh-card" href="library.html">Library<span>Short reads for hard moments</span></a>
+  </nav>
+
+  <footer id="about">ShieldHero browser shield <span id="about-version"></span>.</footer>
+</div>
+<script src="shared/validate-domain.js"></script>
+<script src="shared/gateways.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

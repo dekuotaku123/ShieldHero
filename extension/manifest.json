@@ -1,0 +1,60 @@
+{
+   "action": {
+      "default_icon": {
+         "16": "icons/icon16.png",
+         "32": "icons/icon32.png",
+         "48": "icons/icon48.png",
+         "128": "icons/icon128.png"
+      },
+      "default_popup": "popup.html",
+      "default_title": "ShieldHero"
+   },
+   "background": {
+      "service_worker": "background.js"
+   },
+   "browser_specific_settings": {
+      "gecko": {
+         "id": "shieldhero@shieldhero.app",
+         "strict_min_version": "113.0"
+      }
+   },
+   "content_scripts": [ {
+      "all_frames": true,
+      "exclude_matches": [ "http://127.0.0.1:47613/*" ],
+      "js": [ "shared/shieldhero.js", "shared/hostname.js", "shared/host-keywords.js", "shared/validate-domain.js", "shared/url-scan.js", "shared/proxied-url.js", "shared/unsafe-search.js", "shared/token-match.js", "shared/keyword-pattern.js", "shared/ruleset.js", "shared/text-classifier-core.js", "shared/ai-image-models.js", "ai-image-blocker-core.js", "ai-image-blocker.js", "shared/gateways.js", "content.js" ],
+      "match_about_blank": true,
+      "matches": [ "\u003Call_urls>" ],
+      "run_at": "document_start"
+   } ],
+   "content_security_policy": {
+      "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+   },
+   "declarative_net_request": {
+      "rule_resources": [ {
+         "enabled": true,
+         "id": "blocklist",
+         "path": "rules/blocklist-rules.json"
+      } ]
+   },
+   "description": "Blocks porn and adult content. Managed by ShieldHero on this computer.",
+   "host_permissions": [ "\u003Call_urls>", "http://127.0.0.1:47613/*" ],
+   "icons": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+   },
+   "manifest_version": 3,
+   "minimum_chrome_version": "101",
+   "name": "ShieldHero",
+   "options_ui": {
+      "open_in_tab": true,
+      "page": "options.html"
+   },
+   "permissions": [ "storage", "alarms", "tabs", "activeTab", "declarativeNetRequestWithHostAccess", "offscreen" ],
+   "version": "2.0.0",
+   "web_accessible_resources": [ {
+      "matches": [ "\u003Call_urls>" ],
+      "resources": [ "blocked.html", "blocked.js", "blocked.css", "gateway.html", "gateway.js", "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "nsfwjs/model.json", "nsfwjs/group1-shard1of1.bin", "text-model.json" ]
+   } ]
+}

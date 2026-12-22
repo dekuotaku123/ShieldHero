@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" data-scheme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShieldHero</title>
+  <script src="ui/scheme.js"></script>
+  <link rel="stylesheet" href="ui/tokens.css">
+  <link rel="stylesheet" href="ui/components.css">
+  <link rel="stylesheet" href="ui/shieldhero.css">
+  <style>
+    html, body { width: 360px; }
+    body { margin: 0; font-size: 14px; }
+    .wrap { position: relative; padding: 16px 16px 18px; display: grid; gap: 14px; }
+    .top { display: flex; align-items: center; gap: 12px; }
+    .top h1 { font-size: 22px; line-height: 1.1; margin: 0; }
+    .top .sub { color: var(--muted); font-size: 12px; font-weight: 600; }
+    .top .grow { flex: 1; min-width: 0; }
+
+    .hero { position: relative; background: var(--purple); overflow: hidden; padding: 16px 18px 18px; }
+    .hero.off { background: var(--pink); }
+    .hero.wait { background: var(--stone); }
+    .hero .label { font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+    .hero .big { font-family: var(--font-display); font-size: 30px; font-weight: 800; line-height: 1.05; margin: 6px 0 8px; letter-spacing: -.02em; max-width: 78%; }
+    .hero p { margin: 0; font-weight: 600; font-size: 13px; max-width: 80%; }
+    .hero .tileicon {
+      position: absolute; right: 14px; top: 14px; width: 54px; height: 54px; display: grid; place-items: center;
+      background: var(--yellow); border: var(--bw) solid var(--ink); border-radius: var(--r);
+      box-shadow: 3px 3px 0 var(--ink); transform: rotate(6deg);
+    }
+    .hero.off .tileicon { background: var(--tile); transform: rotate(-6deg); }
+    .hero .tileicon svg { width: 34px; height: 34px; }
+    .hero .reached { margin-top: 10px; font-size: 12px; font-weight: 700; }
+
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .stat { padding: 10px 10px 9px; }
+    .stat:nth-child(1) { background: var(--teal); }
+    .stat:nth-child(2) { background: var(--yellow); }
+    .stat:nth-child(3) { background: var(--blue); }
+    .stat .n { font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.1; }
+    .stat .l { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
+
+    .block-site { display: grid; gap: 8px; }
+    .block-site .btn { width: 100%; background: var(--red); }
+    .block-site .msg { font-size: 12.5px; font-weight: 700; min-height: 0; }
+    .block-site .msg:empty { display: none; }
+
+    .links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .links .btn { width: 100%; }
+    .sh-managed { font-size: 12.5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div class="sh-badge"><img src="icons/icon128.png" alt=""></div>
+      <div class="grow">
+        <h1>ShieldHero</h1>
+        <div class="sub">Browser shield</div>
+      </div>
+      <span class="sh-chip" id="version">v–</span>
+    </header>
+
+    <section class="sh-card hero wait" id="hero" aria-live="polite">
+      <div class="tileicon" aria-hidden="true">
+        <svg viewBox="24 20 62 66"><path fill="#111114" d="M54 29c8 4.5 15.5 6.5 22.5 6.5 1.1 0 1.5.7 1.5 1.8V53c0 14.5-10.5 24-24 29-13.5-5-24-14.5-24-29V37.3c0-1.1.4-1.8 1.5-1.8 7 0 14.5-2 22.5-6.5z"/><ellipse cx="47" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="62" cy="52" rx="4.4" ry="7.2" fill="#fff"/><ellipse cx="48.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><ellipse cx="63.4" cy="49.2" rx="2" ry="2.6" fill="#111114"/><path fill="#FDB45C" stroke="#111114" stroke-width="2" stroke-linejoin="round" d="M74 24.5Q75.2 30.8 81.5 32 75.2 33.2 74 39.5 72.8 33.2 66.5 32 72.8 30.8 74 24.5z"/></svg>
+      </div>
+      <div class="label">Protection</div>
+      <div class="big" id="state-title">Protected</div>
+      <p id="state-text">Adult sites, searches and images are blocked in this browser.</p>
+      <div class="reached" id="state-reached"></div>
+    </section>
+
+    <section class="stats" aria-label="Blocked so far">
+      <div class="sh-card stat"><div class="n" id="today">0</div><div class="l">Today</div></div>
+      <div class="sh-card stat"><div class="n" id="total">0</div><div class="l">All time</div></div>
+      <div class="sh-card stat"><div class="n" id="days">–</div><div class="l">Days</div></div>
+    </section>
+
+    <section class="block-site">
+      <button type="button" class="btn" id="block-site">Block this site</button>
+      <div class="msg" id="block-msg" role="status"></div>
+    </section>
+
+    <nav class="links">
+      <a class="btn" id="open-settings" href="options.html" target="_blank">Settings</a>
+      <a class="btn" href="stats.html" target="_blank">Statistics</a>
+      <a class="btn" href="focus.html" target="_blank">Focus</a>
+      <a class="btn" href="library.html" target="_blank">Library</a>
+    </nav>
+
+    <div class="sh-managed" role="note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 6v6c0 5-3.4 8.6-8 9.5C7.4 20.6 4 17 4 12V6z" fill="#fff" stroke="#121212" stroke-width="2" stroke-linejoin="round"/><rect x="8.6" y="10.6" width="6.8" height="5.4" rx="1" fill="#121212"/><path d="M10 10.6V9.2a2 2 0 0 1 4 0v1.4" fill="none" stroke="#121212" stroke-width="1.8"/></svg>
+      <div>Protection is managed by ShieldHero on this computer. To turn it off, use the ShieldHero app (typed challenge).</div>
+    </div>
+  </div>
+  <script src="shared/validate-domain.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

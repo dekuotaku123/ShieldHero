@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Web.Script.Serialization;
 
 namespace ShieldHeroPC
@@ -20,7 +21,7 @@ namespace ShieldHeroPC
         public string Error;
         public readonly List<string> Keywords;
         readonly string src;
-        string lastHash;
+        string lastHash, lastStamp;
 
         public ExtGuard()
         {
@@ -39,8 +40,11 @@ namespace ShieldHeroPC
             if (!File.Exists(Path.Combine(src, "manifest.json"))) { Error = "extension source missing"; return false; }
             try
             {
+                // The extension is ~20 MB: hash it only when a file's name, size or time changed.
+                var stamp = Stamp(src);
+                if (stamp == lastStamp && Id != null) return true;
                 var want = Crx.SourceHash(src);
-                if (want == lastHash && Id != null) return true;
+                if (want == lastHash && Id != null) { lastStamp = stamp; return true; }
                 var statePath = Path.Combine(Folder, "state.json");
                 var js = new JavaScriptSerializer();
                 Dictionary<string, object> state = null;
@@ -62,6 +66,7 @@ namespace ShieldHeroPC
                     Log.Write("Browser extension " + Version + " packed (id " + Id + ")");
                 }
                 lastHash = want;
+                lastStamp = stamp;
                 Error = null;
                 try { if (!File.Exists(Path.Combine(UnpackedDir, "manifest.json")) || !UnpackedMatches()) WriteUnpacked(UnpackedDir); }
                 catch (Exception e) { Log.Write("Could not write the loadable extension copy: " + e.Message); }
@@ -73,6 +78,18 @@ namespace ShieldHeroPC
                 Error = e.Message;
                 return Id != null;
             }
+        }
+
+        /// <summary>Cheap fingerprint of a folder: every file's path, size and last write time.</summary>
+        public static string Stamp(string dir)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                var fi = new FileInfo(f);
+                sb.Append(f.Substring(dir.Length)).Append('|').Append(fi.Length).Append('|').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            return sb.ToString();
         }
 
         /// <summary>

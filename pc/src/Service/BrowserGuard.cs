@@ -590,7 +590,7 @@ namespace ShieldHeroPC
                 var flag = ProfileCheck.ExtensionsOffFlag(cmd);
                 if (flag != null) { state = null; why = "it was started with " + flag; }   // no grace for this
                 else if (h != null && h[0] == start && now - h[1] < StaleMs) state = "ShieldHero extension running";
-                else if (StoreBlockerOk(name, pid, cmd, out why)) state = "blocker extension installed and on";
+                else if (StoreBlockerOk(name, pid, cmd, out why)) state = "ShieldHero extension installed and on";
                 else if (Math.Min(now - FileTimeToUnixMs(start), now - startedRule) < GraceMs) state = "starting, waiting for the extension";
                 else state = null;
                 if (report != null) report.Add(name + " (pid " + pid + "): " + (state ?? ((dryRun ? "WOULD close: " : "closing: ") + why)));

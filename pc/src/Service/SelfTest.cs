@@ -16,6 +16,44 @@ namespace ShieldHeroPC
             if (ok) passed++; else { failed++; Console.WriteLine("FAIL  " + name); }
         }
 
+        /// <summary>GitHub shared lists: parsing, the 24 h whitelist wait on GitHub's clock, adult sites refused.</summary>
+        static void SharedLists()
+        {
+            Check(ListSync.NormalizeWhite("https://www.reddit.com/r/EarthPorn/") == "reddit.com/r/earthporn", "lists: whitelist entry normalized");
+            Check(ListSync.NormalizeWhite("old.reddit.com/r/NoFap?x=1") == "reddit.com/r/nofap", "lists: old. and query stripped");
+            Check(ListSync.NormalizeWhite("not a site") == null && ListSync.NormalizeWhite("reddit.com/../x") == null, "lists: invalid whitelist lines ignored");
+            Check(ListSync.NormalizeDomain("https://www.Example.com/path") == "example.com" && ListSync.NormalizeDomain("bad_site") == null, "lists: blocklist domain normalized");
+            Check(ListSync.ParseLines("# note\n\n a.com \nb.com\n").SequenceEqual(new[] { "a.com", "b.com" }), "lists: comments and blank lines skipped");
+            Check(ListSync.ParseLines(new string('x', ListSync.MaxBytes + 1)) == null, "lists: oversized file ignored");
+
+            const long hour = 3600 * 1000L;
+            long t0 = 1800000000000L;
+            var lists = new ListSync(null, new[] { "reddit.com/r/EarthPorn" }, new[] { "pornhub.com" });
+            Check(lists.AllowPaths().SequenceEqual(new[] { "reddit.com/r/earthporn" }), "lists: built-in whitelist active at once");
+            lists.Apply("new-bad.com\n", "e1", "reddit.com/r/FoodPorn\npornhub.com/x\nwww.pornhub.com\n", "e2", t0);
+            Check(lists.Blocked().SequenceEqual(new[] { "new-bad.com" }), "lists: blocklist applies at once");
+            Check(!lists.AllowPaths().Contains("reddit.com/r/foodporn"), "lists: new whitelist line waits");
+            Check(!lists.AllowPaths().Any(x => x.Contains("pornhub")), "lists: adult sites can never be whitelisted");
+            lists.Apply(null, "e1", null, "e2", t0 + 23 * hour);
+            Check(!lists.AllowPaths().Contains("reddit.com/r/foodporn"), "lists: still waiting after 23 h");
+            lists.Apply(null, "e1", null, "e2", 0);   // no GitHub time (e.g. this PC's clock only): nothing matures
+            Check(!lists.AllowPaths().Contains("reddit.com/r/foodporn"), "lists: no GitHub time, no progress");
+            lists.Apply(null, "e1", null, "e2", t0 + 24 * hour);
+            Check(lists.AllowPaths().Contains("reddit.com/r/foodporn"), "lists: whitelisted after 24 h on GitHub's clock");
+            lists.Apply(null, "e1", "", "e3", t0 + 25 * hour);
+            Check(!lists.AllowPaths().Contains("reddit.com/r/foodporn") && lists.AllowPaths().Contains("reddit.com/r/earthporn"), "lists: removed line gone at once, built-in stays");
+            lists.Apply(null, "e1", "reddit.com/r/FoodPorn\n", "e4", t0 + 26 * hour);
+            Check(!lists.AllowPaths().Contains("reddit.com/r/foodporn"), "lists: re-added line waits again");
+            lists.Apply("", "e5", null, "e4", t0 + 27 * hour);
+            Check(lists.Blocked().Count == 0, "lists: blocklist line removed");
+
+            // Download path with a fake GitHub: a failure keeps the last lists.
+            int calls = 0;
+            lists.Fetcher = (file, etag) => { calls++; throw new System.Net.WebException("offline"); };
+            lists.Apply("kept.com\n", "e6", null, "e4", t0 + 28 * hour);
+            Check(!lists.CheckNow(t0) && lists.Blocked().SequenceEqual(new[] { "kept.com" }) && calls == 1, "lists: offline keeps the last lists");
+        }
+
         public static int Run()
         {
             Log.ToConsole = false;
@@ -127,10 +165,9 @@ namespace ShieldHeroPC
             // Browser policies: extension force-install, enrollment, developer mode
             var withExt = PolicyGuard.Browsers(new[] { "bad.test" }, "abcdefghijklmnopabcdefghijklmnop", "tok-123");
             var chrome = withExt.First(b => b.Name == "Chrome");
-            Check(chrome.Lists["ExtensionInstallForcelist"][0] == PolicyGuard.StoreBlockers["Chrome"] && chrome.Lists["ExtensionInstallForcelist"][1] == "abcdefghijklmnopabcdefghijklmnop;" + ExtGuard.UpdateUrl, "chrome force-installs the store blocker and our extension");
-            Check(withExt.First(b => b.Name == "Edge").Lists["ExtensionInstallForcelist"][0].StartsWith("imccbmfplknoadpaoopicfdpnnimgdab;https://edge.microsoft.com/"), "edge gets the blocker from Edge Add-ons");
-            Check(PolicyGuard.Browsers(new string[0], null, null, false).First(b => b.Name == "Brave").Lists["ExtensionInstallForcelist"].Count == 0, "store blocker can be switched off");
-            Check(PolicyGuard.StoreBlockerId("Brave") == "fiecjgpoilkhmoieaboolkfmgbnhlhop" && PolicyGuard.StoreBlockerId("Firefox") == null, "store blocker ids");
+            Check(chrome.Lists["ExtensionInstallForcelist"].SequenceEqual(new[] { "abcdefghijklmnopabcdefghijklmnop;" + ExtGuard.UpdateUrl }), "chrome force-installs only our extension");
+            Check(withExt.Where(b => !b.Firefox).All(b => !b.Lists["ExtensionInstallForcelist"].Any(e => e.StartsWith("fiecjgpoilkhmoieaboolkfmgbnhlhop") || e.StartsWith("imccbmfplknoadpaoopicfdpnnimgdab"))), "BlockNSFW is no longer force-installed");
+            Check(withExt.Where(b => !b.Firefox).All(b => b.Owned.Contains(PolicyGuard.StoreBlockers[b.Name])), "old BlockNSFW entries are ours to remove");
             Check(!chrome.Values.ContainsKey("ExtensionSettings") && chrome.Optional.Contains("ExtensionSettings"), "old ExtensionSettings policy is cleaned up");
             Check(Convert.ToString(chrome.Values["CloudManagementEnrollmentToken"]) == "tok-123", "chrome enrollment token");
             Check(!withExt.First(b => b.Name == "Brave").Values.ContainsKey("CloudManagementEnrollmentToken"), "enrollment is chrome only");
@@ -140,7 +177,7 @@ namespace ShieldHeroPC
             Check(withExt.First(b => b.Name == "Edge").Values.ContainsKey("InPrivateModeAvailability") && !withExt.First(b => b.Name == "Edge").Values.ContainsKey("IncognitoModeAvailability"), "edge InPrivate policy");
             Check(withExt.First(b => b.Firefox).Lists[@"WebsiteFilter\Block"].Contains("*://*.bad.test/*"), "firefox block patterns");
             var noExt = PolicyGuard.Browsers(new string[0], null, null).First(b => b.Name == "Chrome");
-            Check(noExt.Lists["ExtensionInstallForcelist"].SequenceEqual(new[] { PolicyGuard.StoreBlockers["Chrome"] }) && !noExt.Values.ContainsKey("CloudManagementEnrollmentToken"), "no own extension: only the store blocker");
+            Check(noExt.Lists["ExtensionInstallForcelist"].Count == 0 && !noExt.Values.ContainsKey("CloudManagementEnrollmentToken"), "no own extension: nothing force-installed");
 
             // Policies written, rewritten without the extension, and removed (scratch key under HKCU)
             const string testKey = @"Software\ShieldHeroPCSelfTest";
@@ -150,18 +187,23 @@ namespace ShieldHeroPC
                 chrome.Key = testKey; noExt.Key = testKey;
                 Check(PolicyGuard.Apply(hkcu, chrome, false) > 0 && PolicyGuard.Apply(hkcu, chrome, true) == 0, "policies applied once");
                 using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
-                    Check(k != null && Convert.ToString(k.GetValue("1")) == PolicyGuard.StoreBlockers["Chrome"] && Convert.ToString(k.GetValue("2")).StartsWith("abcdefghijklmnop"), "forcelist written");
+                    Check(k != null && k.ValueCount == 1 && Convert.ToString(k.GetValue("1")).StartsWith("abcdefghijklmnop"), "forcelist written");
                 Check(PolicyGuard.Apply(hkcu, noExt, false) > 0, "dropping the extension changes policies");
                 using (var k = hkcu.OpenSubKey(testKey))
                     using (var fl = k.OpenSubKey("ExtensionInstallForcelist"))
-                        Check(fl != null && fl.ValueCount == 1 && k.GetValue("CloudManagementEnrollmentToken") == null, "stale extension policies removed, store blocker kept");
+                        Check((fl == null || fl.ValueCount == 0) && k.GetValue("CloudManagementEnrollmentToken") == null, "stale extension policies removed");
                 // Another blocker's force-installed extension is kept when we add, re-apply and remove ours.
                 const string other = "ipdgekalafnmgejbgapendbhdidjgdeg;https://clients2.google.com/service/update2/crx";   // another program's (Sieve)
                 using (var k = hkcu.OpenSubKey(testKey, true)) k.DeleteSubKeyTree("ExtensionInstallForcelist", false);
                 using (var k = hkcu.CreateSubKey(testKey + @"\ExtensionInstallForcelist")) k.SetValue("1", other);
                 PolicyGuard.Apply(hkcu, chrome, false);
                 using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
-                    Check(Convert.ToString(k.GetValue("1")) == other && Convert.ToString(k.GetValue("2")) == PolicyGuard.StoreBlockers["Chrome"] && Convert.ToString(k.GetValue("3")).StartsWith("abcdefghijklmnop"), "shared forcelist keeps the other entry and adds ours");
+                    Check(Convert.ToString(k.GetValue("1")) == other && Convert.ToString(k.GetValue("2")).StartsWith("abcdefghijklmnop") && k.ValueCount == 2, "shared forcelist keeps the other entry and adds ours");
+                // An old BlockNSFW entry left by version 1.0-1.1 is taken out.
+                using (var k = hkcu.CreateSubKey(testKey + @"\ExtensionInstallForcelist")) k.SetValue("3", PolicyGuard.StoreBlockers["Chrome"]);
+                PolicyGuard.Apply(hkcu, chrome, false);
+                using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
+                    Check(k.ValueCount == 2 && !k.GetValueNames().Any(n => Convert.ToString(k.GetValue(n)) == PolicyGuard.StoreBlockers["Chrome"]), "old BlockNSFW entry removed");
                 Check(PolicyGuard.Apply(hkcu, chrome, true) == 0, "shared forcelist is stable");
                 PolicyGuard.Remove(hkcu, chrome, false);
                 using (var k = hkcu.OpenSubKey(testKey + @"\ExtensionInstallForcelist"))
@@ -176,6 +218,7 @@ namespace ShieldHeroPC
             Crx.SelfTest(Check);
             WinProc.SelfTest(Check);
             ProfileCheck.SelfTest(Check);
+            SharedLists();
 
             // Firewall ranges must exclude exactly the family resolvers
             Check(FirewallGuard.NotFamily.Contains("-1.1.1.2,1.1.1.4-") && FirewallGuard.NotFamily.Contains("-1.0.0.2,1.0.0.4-"), "range skips the v4 family resolvers");

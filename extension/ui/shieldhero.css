@@ -1,0 +1,276 @@
+/* ShieldHero look: neo-brutalist, matching the ShieldHero PC dashboard.
+
+   Cream board, thick black outlines, hard offset shadows, flat bright colours
+   and bold sans type. Loaded after ui/tokens.css and ui/components.css on
+   every extension page: it re-points the shared tokens at the ShieldHero
+   palette (light only) and restyles the shared components. */
+
+:root,
+:root[data-scheme],
+:root:not([data-scheme="light"]) {
+  color-scheme: light;
+
+  /* ShieldHero palette */
+  --board: #FDF3E3;
+  --tile: #ffffff;
+  --ink: #121212;
+  --muted: #4a4a55;
+  --red: #FF6B6B;
+  --purple: #9B87F5;
+  --teal: #4ECDC4;
+  --yellow: #FFD93D;
+  --pink: #FFC2C2;
+  --blue: #74B9FF;
+  --green: #7BD389;
+  --orange: #FFA94D;
+  --stone: #E9E2D4;
+  --bw: 2.5px;
+  --r: 12px;
+  --shadow: 4px 4px 0 var(--ink);
+  --shadow-sm: 2px 2px 0 var(--ink);
+
+  /* The shared tokens, re-pointed */
+  --color-paper: var(--board);
+  --color-sheet: var(--tile);
+  --color-recess: var(--stone);
+  --color-recess-2: #ddd4c2;
+  --color-ink: var(--ink);
+  --color-ink-2: var(--muted);
+  --color-ink-3: #5c5c66;
+  --color-pine: var(--ink);
+  --color-pine-2: #4b3bb5;
+  --color-pine-3: var(--yellow);
+  --color-pine-ink: var(--muted);
+  --color-brass: #8a5a00;
+  --color-brass-2: var(--yellow);
+  --color-rule: rgba(18, 18, 18, 0.22);
+  --color-rule-2: var(--ink);
+  --color-rule-3: var(--ink);
+  --color-rule-dark: rgba(18, 18, 18, 0.22);
+  --color-danger: #C92A2A;
+  --color-on-danger: #ffffff;
+  --color-danger-hover: #a51f1f;
+  --color-primary: var(--purple);
+  --color-on-primary: var(--ink);
+  --color-primary-hover: #8a74f0;
+  --color-primary-busy: #b4a5f8;
+  --color-scrim: rgba(18, 18, 18, 0.45);
+  --color-band: var(--purple);
+  --color-on-band: var(--ink);
+  --color-on-band-2: var(--ink);
+  --color-band-signal: var(--ink);
+  --color-band-rule: rgba(18, 18, 18, 0.3);
+  --paper-tooth: none;
+  --show-light: block;
+  --show-dark: none;
+
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Ubuntu, sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Ubuntu, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-xs: 10px;
+  --radius-knob: 50%;
+  --focus-width: 3px;
+}
+
+body {
+  background: var(--board);
+  background-image: none;
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+h1, h2, h3, .title, .group-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.title { font-weight: 800; }
+:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 3px;
+}
+::selection { background: var(--yellow); color: var(--ink); }
+
+/* Text bits */
+.meta, .section-head {
+  font-family: var(--font-sans);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+.section-head .index { color: var(--ink); }
+.link, .arrow-link { color: var(--ink); font-weight: 700; text-decoration-thickness: 2px; }
+.ink-2, .row-desc, .group-desc, .field-hint, .domain-meta { color: var(--muted); }
+
+/* Buttons */
+.btn {
+  min-height: 38px;
+  border: var(--bw) solid var(--ink);
+  border-radius: 10px;
+  background: var(--tile);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 3px 3px 0 var(--ink);
+  transition: transform .08s, box-shadow .08s, background-color .12s;
+}
+.btn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.btn-primary, .btn-primary:hover { background: var(--purple); border-color: var(--ink); color: var(--ink); }
+.btn-ghost, .btn-ghost:hover { background: var(--tile); border-color: var(--ink); color: var(--ink); }
+.btn-danger, .btn-danger:hover { background: var(--tile); border-color: var(--ink); color: var(--ink); }
+.btn-danger-confirm, .btn-danger-confirm:hover { background: var(--red); border-color: var(--ink); color: var(--ink); }
+.btn-text, .btn-text:hover {
+  border: 0; box-shadow: none; background: none; transform: none;
+  color: var(--ink); font-weight: 700; text-decoration-color: var(--ink);
+}
+.btn:disabled:not([aria-busy="true"]),
+.btn[aria-disabled="true"]:not([aria-busy="true"]) { opacity: .5; transform: none; box-shadow: 3px 3px 0 var(--ink); }
+.btn:disabled:not([aria-busy="true"]):hover { background: var(--tile); border-color: var(--ink); }
+.btn-primary:disabled:not([aria-busy="true"]):hover { background: var(--purple); }
+.segmented > button, .segment-label {
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--tile);
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+}
+.segmented > button[aria-pressed="true"],
+.segmented > button[aria-selected="true"],
+.segmented > button.selected,
+.segment-input:checked + .segment-label { background: var(--yellow); border-color: var(--ink); color: var(--ink); }
+
+/* Switch: a pill with a round knob, teal when on */
+.switch-track {
+  width: 52px;
+  height: 28px;
+  border: var(--bw) solid var(--ink);
+  border-radius: 999px;
+  background: var(--stone);
+  box-shadow: var(--shadow-sm);
+}
+.switch-thumb {
+  top: 2px;
+  left: 2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--tile);
+}
+.switch:hover .switch-track { border-color: var(--ink); }
+.switch[aria-checked="true"] .switch-track,
+.switch-input:checked ~ .switch-track { background: var(--teal); border-color: var(--ink); }
+.switch[aria-checked="true"] .switch-thumb,
+.switch-input:checked ~ .switch-track .switch-thumb { background: var(--tile); transform: translateX(24px); }
+.switch-state { font-family: var(--font-sans); font-weight: 800; color: var(--ink); }
+.switch[aria-checked="true"] .switch-state,
+.switch-input:checked ~ .switch-state { color: var(--ink); }
+
+/* Rows and lists */
+.rows, .rows-closed, .domain-list { border-color: transparent; }
+.row + .row, .rows > * + * { border-top: 2px dashed rgba(18, 18, 18, 0.25); }
+.row-label { font-weight: 700; }
+.row-link { font-weight: 700; }
+.row-link:hover, .row-link:hover .icon { color: var(--ink); }
+.domain-row { border-bottom: 2px dashed rgba(18, 18, 18, 0.2); }
+.domain { font-family: var(--font-sans); font-weight: 700; font-size: 14px; }
+.domain-empty { border-bottom: 0; }
+
+/* Fields */
+.input, .select > select {
+  border: var(--bw) solid var(--ink);
+  border-radius: 10px;
+  background: var(--tile);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.input:hover { border-color: var(--ink); }
+.input:focus-visible, .input:focus { background: #FFFBEA; border-color: var(--ink); outline: none; }
+.select::after { background: var(--ink); }
+.field-label { font-weight: 700; }
+
+/* Held / notices / dialogs */
+.held { background: var(--yellow); color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; font-weight: 700; }
+.notice {
+  border: var(--bw) solid var(--ink) !important;
+  border-radius: var(--r) !important;
+  background: var(--yellow) !important;
+  color: var(--ink) !important;
+  box-shadow: var(--shadow) !important;
+}
+.dialog {
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  background: var(--board);
+  box-shadow: 8px 8px 0 var(--ink);
+}
+.band-pine {
+  background: var(--purple) !important;
+  color: var(--ink) !important;
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+.band-sheet {
+  background: var(--tile) !important;
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+
+/* ── ShieldHero pieces used by the popup and settings ───────────────────── */
+
+.sh-card {
+  background: var(--tile);
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  padding: 18px 20px;
+}
+.sh-badge {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  background: linear-gradient(#DCD0FF, #B19BFA 55%, #7C5CFA);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.sh-badge img { width: 34px; height: 34px; display: block; }
+.sh-chip {
+  display: inline-block;
+  padding: 3px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--tile);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+.sh-managed {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--yellow);
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  padding: 12px 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.sh-managed svg { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+.sh-dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--green);
+  vertical-align: -1px;
+  margin-right: 6px;
+}
+.sh-dot.off { background: var(--red); }
+.sh-deco { position: absolute; border: var(--bw) solid var(--ink); pointer-events: none; }

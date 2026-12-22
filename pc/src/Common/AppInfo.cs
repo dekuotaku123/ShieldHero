@@ -3,8 +3,8 @@ using System.IO;
 using System.Reflection;
 
 // Shared by the service, the dashboard app, the installer and the uninstaller.
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 [assembly: AssemblyCompany("ShieldHero")]
 [assembly: AssemblyCopyright("ShieldHero")]
 
@@ -13,7 +13,7 @@ namespace ShieldHeroPC
     /// <summary>Names and places that the installer, the uninstaller and the app must agree on.</summary>
     public static class AppInfo
     {
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
         public const string Name = "ShieldHero PC";
         public const string Publisher = "ShieldHero";
         public const string ServiceName = "ShieldHeroPC";

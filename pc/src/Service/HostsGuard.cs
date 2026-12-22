@@ -111,12 +111,12 @@ namespace ShieldHeroPC
             return (outside.Length == 0 ? "" : outside + "\r\n\r\n") + section.Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n";
         }
 
-        public void Enforce(bool on, Settings s, bool dryRun, List<string> report)
+        public void Enforce(bool on, Settings s, bool dryRun, List<string> report, IEnumerable<string> extra = null)
         {
             try
             {
                 var current = File.Exists(HostsPath) ? File.ReadAllText(HostsPath) : "";
-                var wanted = Merge(current, on ? BuildSection(s.CustomBlocked, s.SafeIps) : null);
+                var wanted = Merge(current, on ? BuildSection(extra == null ? s.CustomBlocked : s.CustomBlocked.Concat(extra).Distinct().ToList(), s.SafeIps) : null);
                 bool same = string.Equals(current.Replace("\r\n", "\n").TrimEnd(), wanted.Replace("\r\n", "\n").TrimEnd(), StringComparison.Ordinal);
                 if (report != null) report.Add("Hosts: " + (same ? "ok" : (dryRun ? "WOULD update" : "updated")) + " (" + wanted.Split('\n').Length + " lines)");
                 if (same || dryRun) return;

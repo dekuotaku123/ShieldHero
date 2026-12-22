@@ -85,7 +85,7 @@ namespace ShieldHeroPC
             Check(Equals(get(@"Mozilla\Firefox", "DisablePrivateBrowsing"), 1) && Equals(get(@"Mozilla\Firefox\DNSOverHTTPS", "Locked"), 1) && Equals(get(@"Mozilla\Firefox\DNSOverHTTPS", "Enabled"), 0), "policies: Firefox private browsing + DoH locked off");
             Check(Equals(get(@"Google\Chrome\URLBlocklist", "1"), "my-test-site.com"), "policies: Chrome URL block list");
             Check(Equals(get(@"Mozilla\Firefox\WebsiteFilter\Block", "2"), "*://*.my-test-site.com/*"), "policies: Firefox website filter");
-            Check(Equals(get(@"Google\Chrome\ExtensionInstallForcelist", "1"), PolicyGuard.StoreBlockers["Chrome"]) && Convert.ToString(get(@"Google\Chrome\ExtensionInstallForcelist", "2")).StartsWith("abcdefghijklmnopabcdefghijklmnop;http://127.0.0.1:"), "policies: store blocker and extension force-installed");
+            Check(Convert.ToString(get(@"Google\Chrome\ExtensionInstallForcelist", "1")).StartsWith("abcdefghijklmnopabcdefghijklmnop;http://127.0.0.1:") && get(@"Google\Chrome\ExtensionInstallForcelist", "2") == null, "policies: only our extension force-installed");
 
             var report = new List<string>();
             guard.Enforce(true, new List<string> { "my-test-site.com" }, "abcdefghijklmnopabcdefghijklmnop", null, false, report);

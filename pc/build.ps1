@@ -37,15 +37,20 @@ if ($LASTEXITCODE) { throw "Uninstaller build failed" }
 # 4. Data files.
 Copy-Item "$root\ui\index.html" "$dist\ui\index.html" -Force
 Copy-Item "$root\data\adult-domains.txt" "$dist\adult-domains.txt" -Force
-# The browser extension and its keyword list are shared with ShieldHero Linux.
+# The 187 subreddits whitelisted from the start (the same file as lists/whitelist.txt in this repo).
+Copy-Item "$root\data\whitelist-builtin.txt" "$dist\whitelist-builtin.txt" -Force
+# The ShieldHero browser extension (repo root, based on BlockNSFW, MIT) and the keyword list shared with ShieldHero Linux.
 Copy-Item "$root\..\linux\data\adult-keywords.txt" "$dist\adult-keywords.txt" -Force
-Copy-Item "$root\..\linux\extension" "$dist\extension" -Recurse -Force
+Copy-Item "$root\..\extension" "$dist\extension" -Recurse -Force
 
 # 5. The installer: every file of dist\ embedded as a resource named payload/<path>.
+# Hundreds of files: they go in a response file, the command line would be too long.
 $payload = Get-ChildItem $dist -Recurse -File | ForEach-Object {
-    "/resource:" + $_.FullName + ",payload/" + $_.FullName.Substring($dist.Length + 1).Replace('\', '/')
+    '"/resource:' + $_.FullName + ',payload/' + $_.FullName.Substring($dist.Length + 1).Replace('\', '/') + '"'
 }
+$rsp = Join-Path $out 'setup-payload.rsp'
+[IO.File]::WriteAllLines($rsp, [string[]]$payload)
 $setup = Join-Path $out "ShieldHeroPC-Setup-$version.exe"
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ "/win32icon:$icon" "/win32manifest:$manifest" $uiRefs "/resource:$logo,logo.png" $payload "/out:$setup" (Get-ChildItem "$root\src\Setup\*.cs").FullName $common
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ "/win32icon:$icon" "/win32manifest:$manifest" $uiRefs "/resource:$logo,logo.png" "@$rsp" "/out:$setup" (Get-ChildItem "$root\src\Setup\*.cs").FullName $common
 if ($LASTEXITCODE) { throw "Setup build failed" }
 Write-Host "Built $dist and $setup"

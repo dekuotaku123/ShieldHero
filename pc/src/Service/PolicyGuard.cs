@@ -28,7 +28,10 @@ namespace ShieldHeroPC
             public bool Firefox;
         }
 
-        /// <summary>BlockNSFW, a free adult-content blocker, per browser store (Chrome Web Store serves Chrome and Brave).</summary>
+        /// <summary>
+        /// BlockNSFW store entries that version 1.0-1.1 force-installed. ShieldHero now ships its own extension, so these
+        /// are only removed from the force-install list (the browser then uninstalls BlockNSFW), never added.
+        /// </summary>
         public static readonly Dictionary<string, string> StoreBlockers = new Dictionary<string, string>
         {
             { "Chrome", "fiecjgpoilkhmoieaboolkfmgbnhlhop;https://clients2.google.com/service/update2/crx" },
@@ -37,15 +40,8 @@ namespace ShieldHeroPC
             { "Edge", "imccbmfplknoadpaoopicfdpnnimgdab;https://edge.microsoft.com/extensionwebstorebase/v1/crx" },
         };
 
-        /// <summary>Extension id of the store blocker for a browser, or null.</summary>
-        public static string StoreBlockerId(string browser)
-        {
-            string entry;
-            return StoreBlockers.TryGetValue(browser ?? "", out entry) ? entry.Split(';')[0] : null;
-        }
-
         /// <summary>What every browser should have. extId: our packed extension (null = none); enrollToken: Chrome Enterprise Core.</summary>
-        public static List<Browser> Browsers(IList<string> blocked, string extId, string enrollToken, bool storeBlocker = true)
+        public static List<Browser> Browsers(IList<string> blocked, string extId, string enrollToken)
         {
             var list = new List<Browser>();
             var json = new JavaScriptSerializer();
@@ -81,9 +77,7 @@ namespace ShieldHeroPC
                 // Shared list: entries of other programs (e.g. Extension Guard) are kept.
                 b.Shared.Add("ExtensionInstallForcelist");
                 b.Lists["ExtensionInstallForcelist"] = extId != null ? new List<string> { extId + ";" + ExtGuard.UpdateUrl } : new List<string>();
-                // A store extension installs in every browser without any manual step (Brave refuses self-hosted ones).
-                b.Owned.Add(StoreBlockers[b.Name]);
-                if (storeBlocker) b.Lists["ExtensionInstallForcelist"].Insert(0, StoreBlockers[b.Name]);
+                b.Owned.Add(StoreBlockers[b.Name]);   // left over from 1.0-1.1: removed
                 if (b.Name == "Chrome")
                 {
                     b.Optional.Add("CloudManagementEnrollmentToken");
@@ -105,11 +99,11 @@ namespace ShieldHeroPC
         /// <summary>SHIELDHERO_POLICY_ROOT (e.g. Software\ShieldHeroPCTest) makes tests write under HKCU instead of HKLM.</summary>
         static readonly string TestRoot = Environment.GetEnvironmentVariable("SHIELDHERO_POLICY_ROOT");
 
-        public void Enforce(bool on, IList<string> blocked, string extId, string enrollToken, bool dryRun, List<string> report, bool storeBlocker = true)
+        public void Enforce(bool on, IList<string> blocked, string extId, string enrollToken, bool dryRun, List<string> report)
         {
             using (var hklm = RegistryKey.OpenBaseKey(TestRoot != null ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, RegistryView.Registry64))
             {
-                foreach (var b in Browsers(blocked, extId, enrollToken, storeBlocker))
+                foreach (var b in Browsers(blocked, extId, enrollToken))
                 {
                     if (TestRoot != null) b.Key = TestRoot + "\\" + b.Key;
                     try

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>ShieldHero AI worker</title>
+</head>
+<body>
+  <!--
+    Offscreen document: hosts the bundled NSFW.js image classifier on the
+    WebGL (GPU) backend. Scripts are extension resources (script-src 'self').
+    The CSP-safe builds are used: the *.min.js builds use eval(), which the
+    extension CSP blocks.
+  -->
+  <script src="vendor/tfjs/tf.es2017.js"></script>
+  <script src="vendor/nsfwjs/nsfwjs.runtime.js"></script>
+  <script src="shared/ai-image-models.js"></script>
+  <script src="offscreen.js"></script>
+</body>
+</html>
