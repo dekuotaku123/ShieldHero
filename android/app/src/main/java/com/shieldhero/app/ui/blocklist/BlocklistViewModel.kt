@@ -113,6 +113,8 @@ class BlocklistViewModel(private val c: AppContainer, initialProfile: Long) : Vi
     }
 
     /** Adds [app] to the Scroll limit tab: usable for [minutes] a day, then blocked until midnight. */
+    fun setMessagesFree(packageName: String, free: Boolean) = viewModelScope.launch { c.settings.setMessagesFree(packageName, free) }
+
     fun limitApp(app: InstalledApp, minutes: Int) = viewModelScope.launch {
         c.db.ruleDao().insert(
             RuleEntity(type = RuleType.APP, value = app.packageName, profileId = profileId.value, label = app.label, quotaMinutes = minutes.coerceIn(1, 1440)),

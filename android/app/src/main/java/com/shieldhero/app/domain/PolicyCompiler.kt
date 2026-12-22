@@ -56,6 +56,24 @@ class ActivePolicy(
 
     fun checkApp(packageName: String, label: String, usedMinutesToday: () -> Int): BlockHit? {
         val rule = appRules[packageName] ?: return null
+        return checkRule(rule, label, usedMinutesToday)
+    }
+
+    /**
+     * The rule for [packageName]: its own, otherwise the one of its [AppFamily] (Instagram Lite or an
+     * Instagram mod follows Instagram's rule). [label] lets unknown clients be recognised by name.
+     */
+    fun appRuleFor(packageName: String, label: String = ""): Rule? =
+        appRules[packageName] ?: AppFamilies.forPackage(packageName, label)?.let { f -> AppFamilies.ruleFor(f) { appRules[it] } }
+
+    /** The app rule that covers website [host] (instagram.com follows Instagram's rule), with its family. */
+    fun ruleForHost(host: String): Pair<AppFamily, Rule>? {
+        val f = AppFamilies.forHost(host) ?: return null
+        return AppFamilies.ruleFor(f) { appRules[it] }?.let { f to it }
+    }
+
+    /** Block for [rule] (shown as [label]) given today's use; null while a limit still has time left. */
+    fun checkRule(rule: Rule, label: String, usedMinutesToday: () -> Int): BlockHit? {
         if (rule.quotaMinutes > 0 && usedMinutesToday() < rule.quotaMinutes) return null
         val detail = if (rule.quotaMinutes > 0) "Daily limit of ${rule.quotaMinutes} min reached" else label
         return BlockHit(BlockKind.APP, label, detail, profileNames[rule.profileId])

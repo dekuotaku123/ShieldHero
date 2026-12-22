@@ -35,6 +35,7 @@ class BackupManager(private val db: AppDatabase, private val settings: SettingsR
                 blockUnsupportedBrowsers = s.blockUnsupportedBrowsers,
                 redditNsfwGuard = s.redditNsfwGuard,
                 safeApps = com.shieldhero.app.domain.SafeApps.parse(s.safeApps).map { it.packageName },
+                messagesFreeLimits = s.messagesFreeLimits.sorted(),
                 themeMode = s.themeMode.name,
                 dynamicColor = s.dynamicColor,
                 accent = s.accent.name,
@@ -84,6 +85,7 @@ class BackupManager(private val db: AppDatabase, private val settings: SettingsR
         settings.setBlockUnsupportedBrowsers(st.blockUnsupportedBrowsers)
         settings.setRedditNsfwGuard(st.redditNsfwGuard)
         settings.setSafeApps(com.shieldhero.app.domain.SafeApps.fromBackup(st.safeApps, System.currentTimeMillis()))
+        settings.setMessagesFreeLimits(st.messagesFreeLimits.toSet())
         com.shieldhero.app.domain.model.ContentSensitivity.entries.firstOrNull { it.name == st.contentSensitivity }?.let { settings.setContentSensitivity(it) }
         ThemeMode.entries.firstOrNull { it.name == st.themeMode }?.let { settings.setThemeMode(it) }
         settings.setDynamicColor(st.dynamicColor)

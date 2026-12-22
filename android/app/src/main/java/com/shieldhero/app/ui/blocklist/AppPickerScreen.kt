@@ -116,7 +116,7 @@ fun AppPickerScreen(profileId: Long, limits: Boolean = false, onBack: () -> Unit
                                 Text(app.label, style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     when {
-                                        quota == null -> app.category.label
+                                        quota == null -> coveredBy(app.packageName, app.label, listed)?.let { "Covered by the $it rule" } ?: app.category.label
                                         quota == 0 -> if (limits) "On the blocklist · tap to give it daily time" else "Always blocked"
                                         else -> if (limits) "${minutesLabel(quota)} a day" else "Scroll limit ${minutesLabel(quota)} a day · tap to block fully"
                                     },
@@ -133,11 +133,20 @@ fun AppPickerScreen(profileId: Long, limits: Boolean = false, onBack: () -> Unit
 
     limitFor?.let { app ->
         val current = listed[app.packageName]
-        LimitDialog(app.label, current ?: 0, moving = current == 0, onDismiss = { limitFor = null }) { minutes ->
+        LimitDialog(
+            app.label, current ?: 0, moving = current == 0, packageName = app.packageName, chatsFree = false,
+            onDismiss = { limitFor = null },
+        ) { minutes, free ->
             limitFor = null
             // Giving a blocklisted app any time weakens protection, so it needs an unlock; a new app doesn't.
-            if (current == 0) gate.protect("Move ${app.label} to Scroll limit") { vm.setQuotaFor(app.packageName, minutes) }
-            else vm.limitApp(app, minutes)
+            if (current == 0) gate.protect("Move ${app.label} to Scroll limit") { vm.setMessagesFree(app.packageName, free); vm.setQuotaFor(app.packageName, minutes) }
+            else { vm.setMessagesFree(app.packageName, free); vm.limitApp(app, minutes) }
         }
     }
+}
+
+/** Name of the app family whose rule already covers [pkg] (Instagram Lite under Instagram's rule), if any. */
+private fun coveredBy(pkg: String, label: String, listed: Map<String, Int>): String? {
+    val f = com.shieldhero.app.domain.AppFamilies.forPackage(pkg, label) ?: return null
+    return f.title.takeIf { f.packages.any { it != pkg && it in listed } }
 }

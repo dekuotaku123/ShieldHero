@@ -296,11 +296,54 @@ class UsageTracker(private val context: Context) {
         return minutes
     }
 
+    private data class CachedMs(val at: Long, val ms: Long)
+    private val limitCache = ConcurrentHashMap<String, CachedMs>()
+
+    /**
+     * Minutes used today against the scroll limit of [rulePackage]: the system's count for every known
+     * version of the app (Instagram + Instagram Lite + ...), plus the time ShieldHero timed itself
+     * (the website, unknown clients, and, when [messagesFree], everything except the chats).
+     * With [messagesFree] the system's count is left out, as it can't tell chats from the feed.
+     * The system part is cached for [maxAgeMs]; the self-timed part is always current.
+     */
+    fun limitMinutesToday(rulePackage: String, messagesFree: Boolean, now: Long = System.currentTimeMillis(), maxAgeMs: Long = 30_000): Int {
+        val system = if (messagesFree) 0L else {
+            val cached = limitCache[rulePackage]?.takeIf { now - it.at < maxAgeMs }
+            cached?.ms ?: run {
+                val pkgs = com.shieldhero.app.domain.AppFamilies.forPackage(rulePackage)?.packages ?: setOf(rulePackage)
+                val fg = foregroundMsToday(now)
+                pkgs.sumOf { p -> recordToday(p, fg[p] ?: 0L, now) }.also { limitCache[rulePackage] = CachedMs(now, it) }
+            }
+        }
+        return ((system + extraMsToday(rulePackage, now)) / 60_000).toInt()
+    }
+
+    /** Adds time ShieldHero measured itself (website, unknown client, feed time) to [rulePackage]'s count today. */
+    @Synchronized
+    fun addTimedMs(rulePackage: String, ms: Long, now: Long = System.currentTimeMillis()) {
+        if (ms <= 0) return
+        ensureToday(now)
+        ledger.edit().putLong("x_$rulePackage", ledger.getLong("x_$rulePackage", 0L) + ms).apply()
+    }
+
+    @Synchronized
+    fun extraMsToday(rulePackage: String, now: Long = System.currentTimeMillis()): Long {
+        ensureToday(now)
+        return ledger.getLong("x_$rulePackage", 0L)
+    }
+
+    private fun ensureToday(now: Long) {
+        val day = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        if (ledger.getString(KEY_DAY, null) != day) {
+            ledger.edit().clear().putString(KEY_DAY, day).commit()
+            limitCache.clear()
+        }
+    }
+
     /** Adds what the system counted since the last reading to the ledger and returns the ledger's total. */
     @Synchronized
     internal fun recordToday(packageName: String, systemMs: Long, now: Long): Long {
-        val day = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()
-        if (ledger.getString(KEY_DAY, null) != day) ledger.edit().clear().putString(KEY_DAY, day).commit()
+        ensureToday(now)
         val total = ledger.getLong("t_$packageName", -1L)
         val last = ledger.getLong("s_$packageName", 0L)
         val newTotal = nextTotal(total, last, systemMs)

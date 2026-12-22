@@ -11,6 +11,14 @@ data class ContentCategory(
 
 object BuiltInLists {
     /**
+     * Parts of Instagram view ids, used to tell its chats from its feed for "messages don't count".
+     * Any visible feed/reels id means feed time; otherwise a chat id (or a "Message..." text box)
+     * means a chat. Unrecognised screens count as feed, so a renamed id can only cost chat time.
+     */
+    val instagramFeedIdHints = listOf("clips_viewer", "clips_video", "row_feed", "reel_viewer", "explore", "feed_tab", "main_feed")
+    val instagramChatIdHints = listOf("direct_thread", "thread_composer", "row_thread", "direct_inbox", "inbox_refreshable", "thread_list", "direct_text", "message_list")
+
+    /**
      * Adult performer names (list supplied by the user). Added to the adult category as
      * whole-word keywords, plus run-together forms ("lanarhoades") for handles and domains.
      */

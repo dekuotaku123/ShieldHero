@@ -65,6 +65,7 @@ data class BackupSettings(
     val blockUnsupportedBrowsers: Boolean = true,
     val redditNsfwGuard: Boolean = true,
     val safeApps: List<String> = emptyList(),
+    val messagesFreeLimits: List<String> = emptyList(),
     val themeMode: String = ThemeMode.SYSTEM.name,
     val dynamicColor: Boolean = false,
     val accent: String = AccentPreset.SUNNY.name,

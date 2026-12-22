@@ -106,9 +106,11 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
     val rules by vm.rules.collectAsStateWithLifecycle()
     // Today's use of every app with a daily limit (ShieldHero's own count, which survives reinstalls).
     val limitedApps = rules.filter { it.type == RuleType.APP && it.quotaMinutes > 0 }.map { it.value }.distinct()
-    val usedToday by androidx.compose.runtime.produceState(emptyMap<String, Int>(), limitedApps) {
+    val chatsFree = vm.settings.collectAsStateWithLifecycle().value?.messagesFreeLimits ?: emptySet()
+    // Shared allowance: every version of the app plus its website (and only feed time when chats are free).
+    val usedToday by androidx.compose.runtime.produceState(emptyMap<String, Int>(), limitedApps, chatsFree) {
         while (true) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { limitedApps.associateWith { c.usage.minutesToday(it) } }
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { limitedApps.associateWith { c.usage.limitMinutesToday(it, it in chatsFree) } }
             kotlinx.coroutines.delay(30_000)
         }
     }
@@ -246,7 +248,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                 BlockTab.APPS -> {
                     appsSection(
                         inProfile.filter { it.type == RuleType.APP && it.quotaMinutes == 0 && matches(it) }, limits = false,
-                        c.installedApps, usedToday, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it }, onBlockFully = {},
+                        c.installedApps, usedToday, chatsFree, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it }, onBlockFully = {},
                     )
                 }
                 BlockTab.LIMITS -> {
@@ -260,7 +262,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
                     }
                     appsSection(
                         inProfile.filter { it.type == RuleType.APP && it.quotaMinutes > 0 && matches(it) }, limits = true,
-                        c.installedApps, usedToday, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it },
+                        c.installedApps, usedToday, chatsFree, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it },
                         onBlockFully = { vm.setQuota(it, 0) }, // stronger, so never gated
                     )
                 }
@@ -363,12 +365,17 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits
 
     quotaRule?.let { rule ->
         val name = rule.label ?: rule.value
-        LimitDialog(name, rule.quotaMinutes, moving = rule.quotaMinutes == 0, onDismiss = { quotaRule = null }) { minutes ->
+        val wasFree = rule.value in chatsFree
+        LimitDialog(
+            name, rule.quotaMinutes, moving = rule.quotaMinutes == 0, packageName = rule.value, chatsFree = wasFree,
+            onDismiss = { quotaRule = null },
+        ) { minutes, free ->
             quotaRule = null
-            // Any time at all for an always-blocked app, or more time for a limited one, weakens protection.
-            val weaker = rule.quotaMinutes == 0 || minutes > rule.quotaMinutes
-            val label = if (rule.quotaMinutes == 0) "Move $name to Scroll limit" else "Raise the limit for $name"
-            if (weaker) gate.protect(label) { vm.setQuota(rule, minutes) } else vm.setQuota(rule, minutes)
+            // Any time at all for an always-blocked app, more time, or freeing chats weakens protection.
+            val weaker = rule.quotaMinutes == 0 || minutes > rule.quotaMinutes || (free && !wasFree)
+            val label = if (rule.quotaMinutes == 0) "Move $name to Scroll limit" else "Loosen the limit for $name"
+            val apply = { vm.setMessagesFree(rule.value, free); vm.setQuota(rule, minutes) }
+            if (weaker) gate.protect(label) { apply() } else apply()
         }
     }
 }
@@ -378,6 +385,7 @@ private fun LazyListScope.appsSection(
     limits: Boolean,
     repo: com.shieldhero.app.services.InstalledAppsRepository,
     usedToday: Map<String, Int>,
+    chatsFree: Set<String>,
     onToggle: (RuleEntity, Boolean) -> Unit,
     onDelete: (RuleEntity) -> Unit,
     onQuota: (RuleEntity) -> Unit,
@@ -415,6 +423,9 @@ private fun LazyListScope.appsSection(
                         style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink,
                     )
                 }
+                coverageNote(r.value, r.quotaMinutes > 0 && r.value in chatsFree)?.let { note ->
+                    Text(note, style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp).testTag("rule_coverage_${r.value}"))
+                }
                 Spacer(Modifier.height(14.dp))
                 ControlPill {
                     AppIcon(r.value, repo, size = 32.dp)
@@ -446,6 +457,18 @@ private fun LazyListScope.appsSection(
 private fun CardPill(text: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = CircleShape, color = color.copy(alpha = 0.55f), modifier = modifier) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = TaskCards.Ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+/** What a rule on [pkg] also covers: "Also covers instagram.com and other Instagram apps. Chats don't count." */
+internal fun coverageNote(pkg: String, chatsFree: Boolean): String? {
+    val f = com.shieldhero.app.domain.AppFamilies.forPackage(pkg) ?: return null
+    val site = f.domains.firstOrNull()
+    return buildString {
+        append("Also covers ")
+        if (site != null) append("$site and ")
+        append("other ${f.title} apps")
+        if (chatsFree) append(". Chats don't count")
     }
 }
 
@@ -675,8 +698,19 @@ private fun AddRuleSheet(
  * ([moving]: it is being given time for the first time).
  */
 @Composable
-internal fun LimitDialog(appName: String, current: Int, moving: Boolean, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+internal fun LimitDialog(
+    appName: String,
+    current: Int,
+    moving: Boolean,
+    packageName: String,
+    chatsFree: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (minutes: Int, chatsFree: Boolean) -> Unit,
+) {
     var minutes by remember { mutableFloatStateOf((if (current > 0) current else 30).toFloat()) }
+    val family = remember(packageName) { com.shieldhero.app.domain.AppFamilies.forPackage(packageName) }
+    // New limits on apps whose chats can be told apart start with chats free (the point is the feed).
+    var free by remember { mutableStateOf(if (current > 0) chatsFree else family?.messagesCanBeFree == true) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (moving) "Scroll limit for $appName" else "Daily limit for $appName") },
@@ -689,9 +723,19 @@ internal fun LimitDialog(appName: String, current: Int, moving: Boolean, onDismi
                     }
                 }
                 Slider(value = minutes, onValueChange = { minutes = ((it / 5).toInt() * 5).coerceAtLeast(5).toFloat() }, valueRange = 5f..240f)
+                if (family?.messagesCanBeFree == true) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { free = !free }.testTag("limit_chats_free")) {
+                        androidx.compose.material3.Checkbox(checked = free, onCheckedChange = { free = it })
+                        Column {
+                            Text("Chats don't count", style = MaterialTheme.typography.bodyMedium)
+                            Text("Only feed and reels time uses the limit. When it runs out, chats stay open.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 Text(
                     buildString {
                         append("Once the time is used up, the app is blocked until midnight. ")
+                        if (family != null) append("The limit is shared with ${family.domains.firstOrNull() ?: "its website"} and other ${family.title} apps. ")
                         if (moving) append("It leaves the blocklist and moves to the Scroll limit tab. ")
                         append("Usage access is needed.")
                     },
@@ -699,7 +743,7 @@ internal fun LimitDialog(appName: String, current: Int, moving: Boolean, onDismi
                 )
             }
         },
-        confirmButton = { Button(onClick = { onSave(minutes.toInt()) }, modifier = Modifier.testTag("limit_save")) { Text("Save") } },
+        confirmButton = { Button(onClick = { onSave(minutes.toInt(), free && family?.messagesCanBeFree == true) }, modifier = Modifier.testTag("limit_save")) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -13,6 +13,9 @@ import android.widget.Toast
 import com.shieldhero.app.container
 import com.shieldhero.app.data.db.RuleEntity
 import com.shieldhero.app.domain.ActivePolicy
+import com.shieldhero.app.domain.AppFamilies
+import com.shieldhero.app.data.prefs.AppSettings
+import com.shieldhero.app.domain.model.Rule
 import com.shieldhero.app.domain.AdultContentClassifier
 import com.shieldhero.app.domain.model.ContentSensitivity
 import com.shieldhero.app.domain.model.RuleType
@@ -168,22 +171,14 @@ class ShieldAccessibilityService : AccessibilityService() {
             block(BlockHit(BlockKind.APP, label, com.shieldhero.app.domain.CloneRules.blockMessage(label)), GLOBAL_ACTION_HOME)
             return
         }
-        val rule = policy.appRule(pkg)
-        if (rule != null) {
-            if (enforceAppRule(pkg, policy, now)) return
-            // An app with a scroll limit and time left: check its usage (disk, so off the main thread).
-            val label = c.installedApps.label(pkg)
-            worker.execute {
-                val used = runCatching { c.usage.minutesToday(pkg, maxAgeMs = 0) }.getOrNull() ?: return@execute
-                val hit = policy.checkApp(pkg, label) { used }
-                if (hit != null) {
-                    markLimitUsedUp(pkg, rule.quotaMinutes, now)
-                    handler.post { block(hit, GLOBAL_ACTION_HOME) }
-                } else {
-                    handler.post { announceTimeLeft(pkg, label, rule.quotaMinutes - used) }
-                }
+        val settingsNow = c.engine.settings() ?: return
+        appTarget(pkg, policy, settingsNow)?.let { t ->
+            if (t.messagesFree) {
+                // The window may not show yet whether a chat or the feed opened: decide on the next look.
+                if (limitUsedUp(t, now)) scheduleContentCheck(pkg, CHAT_DECIDE_MS) else startLimitWatch(t)
+            } else {
+                enforceTarget(t, now) { false }
             }
-            startQuotaWatch(pkg)
             return
         }
         // Browsers we can't read would silently bypass all website filtering.
@@ -202,46 +197,141 @@ class ShieldAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Blocks [pkg] right away when it is on the blocklist, or when its scroll limit is already used
-     * up today. Called on every app switch *and* on every content check (scrolling, typing...), so a
-     * blocked app that slipped open, e.g. by tapping its icon again and again, is closed within a
-     * moment instead of at its next screen change. Returns true when it blocked.
+     * What a blocklist or Scroll limit rule applies to on screen: an app (or another version of it,
+     * like Instagram Lite), or its website in a browser ([browserPkg] set).
+     *  - [selfTimed]: ShieldHero times it itself, because the system's per-app count can't (website,
+     *    a client only recognised by name, or [messagesFree], where chats must not count).
+     *  - [messagesFree]: the limit only counts feed time; chats stay open when it runs out.
      */
-    private fun enforceAppRule(pkg: String, policy: ActivePolicy, now: Long): Boolean {
-        val rule = policy.appRule(pkg) ?: return false
-        if (rule.quotaMinutes > 0 && !limitUsedUp(pkg, rule.quotaMinutes, now)) return false
+    private data class LimitTarget(
+        val rule: Rule,
+        val label: String,
+        val messagesFree: Boolean,
+        val selfTimed: Boolean,
+        val browserPkg: String? = null,
+        val onChatsUrl: Boolean = false,
+    ) {
+        val web: Boolean get() = browserPkg != null
+        val key: String get() = rule.value
+    }
+
+    private fun appTarget(pkg: String, policy: ActivePolicy, settings: AppSettings): LimitTarget? {
         val label = applicationContext.container.installedApps.label(pkg)
-        val hit = policy.checkApp(pkg, label) { Int.MAX_VALUE } ?: return false
-        block(hit, GLOBAL_ACTION_HOME)
+        val rule = policy.appRuleFor(pkg, label) ?: return null
+        val family = AppFamilies.forPackage(pkg, label)
+        val messagesFree = rule.quotaMinutes > 0 && family?.messagesCanBeFree == true && rule.value in settings.messagesFreeLimits
+        val viaName = rule.value != pkg && family != null && AppFamilies.isLabelOnlyMember(pkg, family)
+        val name = if (rule.value == pkg) label else family?.title ?: label
+        return LimitTarget(rule, name, messagesFree, selfTimed = viaName || messagesFree)
+    }
+
+    private fun webTarget(browserPkg: String, url: String, policy: ActivePolicy, settings: AppSettings): LimitTarget? {
+        val host = AppFamilies.hostOf(url) ?: return null
+        val (family, rule) = policy.ruleForHost(host) ?: return null
+        val messagesFree = rule.quotaMinutes > 0 && family.messagesCanBeFree && rule.value in settings.messagesFreeLimits
+        return LimitTarget(
+            rule, family.title, messagesFree, selfTimed = true, browserPkg = browserPkg,
+            onChatsUrl = messagesFree && AppFamilies.isMessagesUrl(family, url),
+        )
+    }
+
+    /**
+     * Blocks [t] right away when it is on the blocklist, or when its scroll limit is used up today
+     * (chats excepted for a "messages don't count" limit). Called on every app switch *and* every
+     * content check (scrolling, typing...), so a blocked app that slipped open, e.g. by tapping its
+     * icon again and again, is closed within a moment. With time left, it starts the limit watch.
+     * Returns true when it blocked.
+     */
+    private fun enforceTarget(t: LimitTarget, now: Long, onChats: () -> Boolean): Boolean {
+        if (t.rule.quotaMinutes > 0) {
+            if (!limitUsedUp(t, now)) { startLimitWatch(t); return false }
+            if (t.messagesFree && (t.onChatsUrl || onChats())) { startLimitWatch(t); return false }
+            if (t.messagesFree && now < chatsGraceUntil) {
+                // "Open chats" was just tapped on the block screen: give the app a moment to get there.
+                scheduleContentCheck(frontPkg.orEmpty(), chatsGraceUntil - now + 50)
+                return false
+            }
+        }
+        blockTarget(t)
         return true
     }
 
-    // Apps whose scroll limit ran out today: limit (minutes) and the next local midnight.
-    private data class UsedUp(val quotaMinutes: Int, val until: Long)
-    private val usedUp = java.util.concurrent.ConcurrentHashMap<String, UsedUp>()
-
-    private fun limitUsedUp(pkg: String, quotaMinutes: Int, now: Long): Boolean {
-        val u = usedUp[pkg] ?: return false
-        // A changed limit (raised behind the unlock, or lowered) is looked up again.
-        return u.quotaMinutes == quotaMinutes && now < u.until
+    private fun blockTarget(t: LimitTarget) {
+        val limited = t.rule.quotaMinutes > 0
+        val detail = when {
+            limited && t.messagesFree -> "Daily limit of ${t.rule.quotaMinutes} min reached · chats still open"
+            limited -> "Daily limit of ${t.rule.quotaMinutes} min reached"
+            t.web -> "${t.label} is on your blocklist, so its website is blocked too"
+            else -> t.label
+        }
+        val hit = BlockHit(BlockKind.APP, t.label, detail)
+        val browser = t.browserPkg
+        if (browser != null) escapeWeb(browser, hit)
+        else block(hit, GLOBAL_ACTION_HOME, chatsPkg = if (t.messagesFree) AppFamilies.INSTAGRAM else null)
     }
 
-    private fun markLimitUsedUp(pkg: String, quotaMinutes: Int, now: Long) {
+    /**
+     * True when Instagram shows a chat or the chat list (and no feed or reels). Unsure means false,
+     * so a screen that can't be recognised counts as feed time.
+     */
+    private fun isOnChats(pkg: String, root: AccessibilityNodeInfo?): Boolean {
+        if (pkg != AppFamilies.INSTAGRAM || root == null) return false
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(root)
+        var visited = 0
+        var chat = false
+        while (stack.isNotEmpty() && visited < 600) {
+            val n = stack.removeLast()
+            visited++
+            if (n.isVisibleToUser) {
+                val id = n.viewIdResourceName?.substringAfter(":id/")?.lowercase().orEmpty()
+                if (id.isNotEmpty()) {
+                    if (BuiltInLists.instagramFeedIdHints.any { id.contains(it) }) return false
+                    if (BuiltInLists.instagramChatIdHints.any { id.contains(it) }) chat = true
+                }
+                if (n.isEditable) {
+                    val hint = (n.hintText ?: n.text)?.toString()?.trim()?.lowercase().orEmpty()
+                    if (hint.startsWith("message")) chat = true
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+        }
+        return chat
+    }
+
+    // Limits used up today, by rule: the limit, whether chats were free, and the next local midnight.
+    private data class UsedUp(val quotaMinutes: Int, val messagesFree: Boolean, val until: Long)
+    private val usedUp = java.util.concurrent.ConcurrentHashMap<String, UsedUp>()
+
+    private fun limitUsedUp(t: LimitTarget, now: Long): Boolean {
+        val u = usedUp[t.key] ?: return false
+        // A changed limit (raised behind the unlock, or lowered) is looked up again.
+        return u.quotaMinutes == t.rule.quotaMinutes && u.messagesFree == t.messagesFree && now < u.until
+    }
+
+    private fun markLimitUsedUp(t: LimitTarget, now: Long) {
         val zone = java.time.ZoneId.systemDefault()
         val midnight = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        usedUp[pkg] = UsedUp(quotaMinutes, midnight)
+        usedUp[t.key] = UsedUp(t.rule.quotaMinutes, t.messagesFree, midnight)
     }
 
     private val timeLeftShownAt = HashMap<String, Long>()
     private val lowTimeWarnedAt = HashMap<String, Long>()
 
-    /** On opening an app with a scroll limit: "23 min left today" (at most once a minute per app). */
-    private fun announceTimeLeft(pkg: String, label: String, minutesLeft: Int) {
+    /** On opening something with a scroll limit: "23 min left today" (at most once a minute per limit). */
+    private fun announceTimeLeft(t: LimitTarget, minutesLeft: Int) {
         val now = System.currentTimeMillis()
-        if (frontPkg != pkg || now - (timeLeftShownAt[pkg] ?: 0L) < 60_000L) return
-        timeLeftShownAt[pkg] = now
-        val text = if (minutesLeft <= 1) "$label: less than a minute left today" else "$label: $minutesLeft min left today"
+        if (now - (timeLeftShownAt[t.key] ?: 0L) < 60_000L) return
+        timeLeftShownAt[t.key] = now
+        val time = if (minutesLeft <= 1) "less than a minute" else "$minutesLeft min"
+        val text = if (t.messagesFree) "${t.label}: $time of feed left today. Chats don't count." else "${t.label}: $time left today"
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun warnLowTime(t: LimitTarget, minutesLeft: Int, now: Long) {
+        if (minutesLeft > LOW_TIME_MIN || now - (lowTimeWarnedAt[t.key] ?: 0L) < 30 * 60_000L) return
+        lowTimeWarnedAt[t.key] = now
+        Toast.makeText(this, "${t.label}: $minutesLeft min left today", Toast.LENGTH_LONG).show()
     }
 
     // ---- Permissions that were switched off ------------------------------------------------------
@@ -276,50 +366,78 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     // ---- Daily time limits -------------------------------------------------------------------
 
-    private var quotaPkg: String? = null
+    private var watchKey: String? = null
+    private var lastTickAt = 0L
 
     /**
-     * While an app with a daily limit is on screen, look again every [QUOTA_WATCH_MS] so it is
-     * blocked the moment the limit runs out, not only the next time it is opened. Each look also
-     * saves the usage to ShieldHero's own ledger, so uninstalling the app can't reset its time.
+     * While something with a scroll limit is on screen, look again every [LIMIT_TICK_MS]: time
+     * ShieldHero measures itself (website, chats-free feed time, unknown clients) is added up, and
+     * the thing is blocked the moment the shared allowance runs out, not only when it is next opened.
+     * Stops when it leaves the screen or the screen turns off; the next event starts it again.
      */
-    private val quotaWatch = object : Runnable {
+    private val limitWatch = object : Runnable {
         override fun run() {
-            val pkg = quotaPkg ?: return
-            val c = applicationContext.container
-            val onScreen = frontPkg == pkg || otherAppRoots().any { it.packageName?.toString() == pkg }
-            worker.execute {
-                val minutes = runCatching { c.usage.minutesToday(pkg, maxAgeMs = 0) }.getOrNull() ?: return@execute
-                if (!onScreen) return@execute
-                val now = System.currentTimeMillis()
-                if (!c.engine.protectionActive(now)) return@execute
-                val policy = c.engine.policy(now) ?: return@execute
-                val label = c.installedApps.label(pkg)
-                val hit = policy.checkApp(pkg, label) { minutes }
-                val quota = policy.appRule(pkg)?.quotaMinutes ?: 0
-                if (hit != null) {
-                    if (quota > 0) markLimitUsedUp(pkg, quota, now)
-                    handler.post { block(hit, GLOBAL_ACTION_HOME) }
-                } else if (quota > 0 && quota - minutes <= LOW_TIME_MIN) {
-                    handler.post {
-                        if (now - (lowTimeWarnedAt[pkg] ?: 0L) > 30 * 60_000L) {
-                            lowTimeWarnedAt[pkg] = now
-                            Toast.makeText(this@ShieldAccessibilityService, "$label: ${quota - minutes} min left today", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
+            val key = watchKey ?: return
+            val nowEl = SystemClock.elapsedRealtime()
+            val elapsed = (nowEl - lastTickAt).coerceIn(0L, 2 * LIMIT_TICK_MS)
+            lastTickAt = nowEl
+            val now = System.currentTimeMillis()
+            val interactive = (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive
+            val front = if (interactive) frontTarget(now) else null
+            if (front == null) { watchKey = null; return }
+            val (t, counting) = front
+            if (t.key != key) { watchKey = null; startLimitWatch(t); return }
+            if (t.selfTimed && counting) {
+                val usage = applicationContext.container.usage
+                worker.execute { runCatching { usage.addTimedMs(key, elapsed, now) } }
             }
-            if (onScreen) handler.postDelayed(this, QUOTA_WATCH_MS) else quotaPkg = null
+            checkLimit(t, now, announce = false)
+            handler.postDelayed(this, LIMIT_TICK_MS)
         }
     }
 
-    private fun startQuotaWatch(pkg: String) {
-        if (quotaPkg == pkg) return
-        handler.removeCallbacks(quotaWatch)
-        // Save the last stretch of the app we're leaving to the ledger.
-        quotaPkg?.let { prev -> worker.execute { runCatching { applicationContext.container.usage.minutesToday(prev, maxAgeMs = 0) } } }
-        quotaPkg = pkg
-        handler.postDelayed(quotaWatch, QUOTA_WATCH_MS)
+    private fun startLimitWatch(t: LimitTarget) {
+        if (t.rule.quotaMinutes <= 0 || watchKey == t.key) return
+        handler.removeCallbacks(limitWatch)
+        watchKey = t.key
+        lastTickAt = SystemClock.elapsedRealtime()
+        checkLimit(t, System.currentTimeMillis(), announce = true)
+        handler.postDelayed(limitWatch, LIMIT_TICK_MS)
+    }
+
+    /** Looks up today's use of [t]'s allowance (off the main thread); when it is used up, blocks what is on screen. */
+    private fun checkLimit(t: LimitTarget, now: Long, announce: Boolean) {
+        val usage = applicationContext.container.usage
+        worker.execute {
+            val used = runCatching { usage.limitMinutesToday(t.key, t.messagesFree, now, maxAgeMs = if (announce) 0L else 12_000L) }.getOrNull() ?: return@execute
+            val left = t.rule.quotaMinutes - used
+            if (left <= 0) {
+                markLimitUsedUp(t, now)
+                handler.post { scheduleContentCheck(frontPkg.orEmpty(), 0) } // the content check blocks it
+            } else {
+                handler.post { if (announce) announceTimeLeft(t, left) else warnLowTime(t, left, now) }
+            }
+        }
+    }
+
+    /** The limited (or blocked) app or website in the focused window, and whether its time counts now (not a chat). */
+    private fun frontTarget(now: Long): Pair<LimitTarget, Boolean>? {
+        val c = applicationContext.container
+        val settings = c.engine.settings() ?: return null
+        if (!settings.protectionActive(now)) return null
+        val policy = c.engine.policy(now) ?: return null
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        if (pkg == packageName || isSafeApp(pkg)) return null
+        val knownIds = BuiltInLists.browserUrlBarIds[pkg]
+        if (knownIds != null || pkg in c.installedApps.browserPackages(now)) {
+            val url = (knownIds?.let { readUrl(root, it) } ?: findAddressBarUrl(root))
+                ?: lastUrl[pkg]?.takeIf { now - (urlSeenAt[pkg] ?: 0L) < STALE_URL_MS } ?: return null
+            val t = webTarget(pkg, url, policy, settings) ?: return null
+            return t to !t.onChatsUrl
+        }
+        val t = appTarget(pkg, policy, settings) ?: return null
+        return t to !(t.messagesFree && isOnChats(pkg, root))
     }
 
     // ---- Content checks (debounced) ----------------------------------------------------------
@@ -427,7 +545,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         if (!settings.protectionActive(now)) return
         val policy = engine.policy(now) ?: return
         // A blocked app (or one whose scroll limit is used up) that is still on screen: close it now.
-        if (enforceAppRule(pkg, policy, now)) return
+        appTarget(pkg, policy, settings)?.let { t -> if (enforceTarget(t, now) { isOnChats(pkg, root) }) return }
 
         val knownIds = BuiltInLists.browserUrlBarIds[pkg]
         if (knownIds != null || pkg in c.installedApps.browserPackages(now)) {
@@ -439,8 +557,12 @@ class ShieldAccessibilityService : AccessibilityService() {
             if (url != null) {
                 val previous = lastUrl.put(pkg, url)
                 val hit = policy.checkUrl(url)
+                // The website of a blocked or scroll-limited app (instagram.com for Instagram).
+                val webLimit = if (hit == null) webTarget(pkg, url, policy, settings) else null
                 if (hit != null) {
                     escapeWeb(pkg, hit.copy(target = policy.rootDomain(url) ?: hit.target))
+                } else if (webLimit != null && enforceTarget(webLimit, now) { false }) {
+                    // blocked: escapeWeb has taken over
                 } else {
                     if (policy.safeSearch && url != previous) enforceSafeSearch(pkg, url)
                     // Only scan when the URL was read just now, so page text is never attributed to a stale URL.
@@ -963,7 +1085,7 @@ class ShieldAccessibilityService : AccessibilityService() {
      * repeatedly) must be closed again too. Events of one burst are merged ([ACT_GAP_MS]), and a
      * look at the front window is scheduled for after it, so nothing slips through the gap.
      */
-    private fun block(hit: BlockHit, globalAction: Int, alsoHome: Boolean = false) {
+    private fun block(hit: BlockHit, globalAction: Int, alsoHome: Boolean = false, chatsPkg: String? = null) {
         val now = System.currentTimeMillis()
         val key = "${hit.kind}:${hit.target}"
         if (!debounced(key, now)) applicationContext.container.engine.record(hit, now)
@@ -975,7 +1097,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         lastActAt = now
         performGlobalAction(globalAction)
         if (alsoHome) handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 150)
-        startActivity(BlockOverlayActivity.intent(this, hit))
+        startActivity(BlockOverlayActivity.intent(this, hit, chatsPkg = chatsPkg))
     }
 
     companion object {
@@ -998,7 +1120,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val PRE_COVER_MS = 1_200L
         private const val SYSTEM_UI = "com.android.systemui"
         private const val OTHER_WINDOWS_MS = 1_000L
-        private const val QUOTA_WATCH_MS = 15_000L
+        private const val LIMIT_TICK_MS = 5_000L
+        private const val CHAT_DECIDE_MS = 300L
         private const val LOW_TIME_MIN = 5
         private const val ACT_GAP_MS = 400L
         private const val PERM_CHECK_MS = 5_000L
@@ -1018,5 +1141,8 @@ class ShieldAccessibilityService : AccessibilityService() {
          * switch. Only install/update screens pass; uninstall, force-stop and clear-data stay blocked.
          */
         @Volatile var installGraceUntil = 0L
+
+        /** Set by the block screen's "Open chats": the app may show its feed for a moment on the way to the chats. */
+        @Volatile var chatsGraceUntil = 0L
     }
 }

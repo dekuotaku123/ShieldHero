@@ -79,6 +79,7 @@ class BlockOverlayActivity : ComponentActivity() {
         val target = intent.getStringExtra(EXTRA_TARGET).orEmpty()
         val detail = intent.getStringExtra(EXTRA_DETAIL).orEmpty()
         val web = intent.getBooleanExtra(EXTRA_WEB, false)
+        val chatsPkg = intent.getStringExtra(EXTRA_CHATS)
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
             val s = settings ?: return@setContent
@@ -91,9 +92,19 @@ class BlockOverlayActivity : ComponentActivity() {
                         finish()
                     },
                     onPaused = { finish() },
+                    onOpenChats = chatsPkg?.let { pkg -> { openChats(pkg) } },
                 )
             }
         }
+    }
+
+    /** Scroll limit with "messages don't count": open the app's chats (it may pass its feed on the way). */
+    private fun openChats(pkg: String) {
+        com.shieldhero.app.services.ShieldAccessibilityService.chatsGraceUntil = System.currentTimeMillis() + CHATS_GRACE_MS
+        val inbox = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.instagram.com/direct/inbox/")).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val opened = runCatching { startActivity(inbox) }.isSuccess ||
+            runCatching { packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } != null }.getOrDefault(false)
+        if (opened) finish()
     }
 
     private fun goHome() {
@@ -106,10 +117,14 @@ class BlockOverlayActivity : ComponentActivity() {
         private const val EXTRA_TARGET = "target"
         private const val EXTRA_DETAIL = "detail"
         private const val EXTRA_WEB = "web"
+        private const val EXTRA_CHATS = "chats"
+        private const val CHATS_GRACE_MS = 4_000L
 
         /** [web]: the block happened in a browser that has already been navigated to a safe page. */
-        fun intent(context: Context, hit: BlockHit, web: Boolean = false): Intent = Intent(context, BlockOverlayActivity::class.java)
+        /** [chatsPkg]: the limit leaves this app's chats open, so the block screen offers "Open chats". */
+        fun intent(context: Context, hit: BlockHit, web: Boolean = false, chatsPkg: String? = null): Intent = Intent(context, BlockOverlayActivity::class.java)
             .putExtra(EXTRA_WEB, web)
+            .putExtra(EXTRA_CHATS, chatsPkg)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
             .putExtra(EXTRA_KIND, hit.kind.name)
             .putExtra(EXTRA_TARGET, hit.target)
@@ -128,6 +143,7 @@ private fun BlockScreen(
     onHome: () -> Unit,
     onSafety: () -> Unit,
     onPaused: () -> Unit,
+    onOpenChats: (() -> Unit)? = null,
 ) {
     val activity = androidx.compose.ui.platform.LocalContext.current
     val c = activity.container
@@ -188,6 +204,10 @@ private fun BlockScreen(
         }
         Spacer(Modifier.height(28.dp))
         Button(onClick = onHome, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("block_home")) { Text(if (web) "Continue browsing" else "Go home") }
+        if (onOpenChats != null) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = onOpenChats, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("block_open_chats")) { Text("Open chats (they don't count)") }
+        }
         Spacer(Modifier.height(10.dp))
         OutlinedButton(onClick = onSafety, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Back to safety") }
         if (canPause) {

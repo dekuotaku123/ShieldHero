@@ -58,6 +58,8 @@ data class AppSettings(
     val redditNsfwGuard: Boolean = true,
     /** Safe apps as "package|activeAtMillis" (see SafeApps). */
     val safeApps: Set<String> = emptySet(),
+    /** Scroll-limited apps (rule package) whose chats don't use up the limit; only feed time counts. */
+    val messagesFreeLimits: Set<String> = emptySet(),
     val vpnEnabled: Boolean = false,
     val upstreamDns: String = com.shieldhero.app.domain.FilteredDns.DEFAULT,
     // Appearance
@@ -118,6 +120,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val blockUnsupportedBrowsers = booleanPreferencesKey("block_unsupported_browsers")
         val redditNsfwGuard = booleanPreferencesKey("reddit_nsfw_guard")
         val safeApps = stringSetPreferencesKey("safe_apps")
+        val messagesFreeLimits = stringSetPreferencesKey("messages_free_limits")
         val vpnEnabled = booleanPreferencesKey("vpn_enabled")
         val upstreamDns = stringPreferencesKey("upstream_dns")
         val themeMode = stringPreferencesKey("theme_mode")
@@ -168,6 +171,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             blockUnsupportedBrowsers = this[K.blockUnsupportedBrowsers] ?: d.blockUnsupportedBrowsers,
             redditNsfwGuard = this[K.redditNsfwGuard] ?: d.redditNsfwGuard,
             safeApps = this[K.safeApps] ?: d.safeApps,
+            messagesFreeLimits = this[K.messagesFreeLimits] ?: d.messagesFreeLimits,
             vpnEnabled = this[K.vpnEnabled] ?: d.vpnEnabled,
             upstreamDns = com.shieldhero.app.domain.FilteredDns.sanitize(this[K.upstreamDns]),
             themeMode = enumOr(this[K.themeMode], d.themeMode),
@@ -264,6 +268,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
     suspend fun removeSafeApp(pkg: String) = edit { it[K.safeApps] = com.shieldhero.app.domain.SafeApps.remove(it[K.safeApps] ?: emptySet(), pkg) }
     suspend fun setSafeApps(v: Set<String>) = edit { it[K.safeApps] = v }
+    suspend fun setMessagesFree(pkg: String, free: Boolean) = edit {
+        val cur = it[K.messagesFreeLimits] ?: emptySet()
+        it[K.messagesFreeLimits] = if (free) cur + pkg else cur - pkg
+    }
+    suspend fun setMessagesFreeLimits(v: Set<String>) = edit { it[K.messagesFreeLimits] = v }
     suspend fun setContentSensitivity(v: ContentSensitivity) = edit { it[K.contentSensitivity] = v.name }
     suspend fun setVpnEnabled(v: Boolean) = edit { it[K.vpnEnabled] = v }
     suspend fun setUpstreamDns(v: String) = edit { it[K.upstreamDns] = com.shieldhero.app.domain.FilteredDns.sanitize(v) }
