@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Assembles the ShieldHero website.
 
-Copies site/ and docs/images/, puts the newest release files in downloads/ (so the site serves them itself, no
-GitHub page in between) and writes downloads.json with each file's version, size, date and SHA-256.
+Copies site/ and docs/images/, puts the newest Android APK in downloads/ (so the site serves it itself, no
+GitHub page in between) and writes downloads.json with its version, size, date and SHA-256.
+Only the Android app is offered on the site for now; the Windows and Linux versions are shown as coming soon.
 
-  python3 site/build_site.py --out _site            # CI: newest files from GitHub Releases (needs gh + GH_TOKEN)
-  python3 site/build_site.py --out DIR --local      # preview: files already on this computer, no downloads
+  python3 site/build_site.py --out _site            # CI: newest APK from GitHub Releases (needs gh + GH_TOKEN)
+  python3 site/build_site.py --out DIR --local      # preview: APK already on this computer, no downloads
 """
-import argparse, datetime, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile
+import argparse, datetime, glob, hashlib, json, os, re, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -45,41 +46,6 @@ def version_of(tag):
     return re.sub(r"^(pc-|linux-)?v", "", tag)
 
 
-def linux_version():
-    for path in glob.glob(os.path.join(ROOT, "linux", "shieldhero", "*.py")):
-        m = re.search(r'^\s*VERSION\s*=\s*["\']([^"\']+)', open(path, encoding="utf-8").read(), re.M)
-        if m:
-            return m.group(1)
-    return "1.0"
-
-
-def linux_tarball(dl):
-    """The Linux app is installed from its folder (sudo ./install.sh); ship that folder as a tarball."""
-    version = linux_version()
-    name = "ShieldHero-Linux-%s.tar.gz" % version
-    path = os.path.join(dl, name)
-    skip = re.compile(r"(__pycache__|\.pyc$|/tests/|/tools/)")
-    with tarfile.open(path, "w:gz") as tar:
-        for base, dirs, files in os.walk(os.path.join(ROOT, "linux")):
-            for f in sorted(files):
-                full = os.path.join(base, f)
-                rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
-                if skip.search(rel):
-                    continue
-                info = tar.gettarinfo(full, "ShieldHero-Linux-%s/%s" % (version, rel[len("linux/"):]))
-                info.uid = info.gid = 0
-                info.uname = info.gname = "root"
-                if f.endswith(".sh"):
-                    info.mode = 0o755
-                with open(full, "rb") as fh:
-                    tar.addfile(info, fh)
-    try:
-        when = run("git", "log", "-1", "--format=%cI", "--", "linux").strip()
-    except Exception:
-        when = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    return entry(path, version, when, "ShieldHero-Linux.tar.gz")
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -98,8 +64,7 @@ def main():
 
     if args.local:
         apks = sorted(glob.glob(os.path.join(ROOT, "android", "release", "ShieldHero-*.apk")), key=os.path.getmtime)
-        exes = sorted(glob.glob(os.path.join(ROOT, "pc", "out", "ShieldHeroPC-Setup-*.exe")), key=os.path.getmtime)
-        for files, plat, stable in ((apks, "android", "ShieldHero-Android.apk"), (exes, "windows", "ShieldHero-Windows-Setup.exe")):
+        for files, plat, stable in ((apks, "android", "ShieldHero-Android.apk"),):
             if files:
                 src = files[-1]
                 dst = os.path.join(dl, os.path.basename(src))
@@ -109,8 +74,7 @@ def main():
                 data[plat] = entry(dst, ver, when, stable)
     else:
         rels = gh_releases()
-        for plat, pattern, stable in (("android", "*.apk", "ShieldHero-Android.apk"),
-                                      ("windows", "*Setup*.exe", "ShieldHero-Windows-Setup.exe")):
+        for plat, pattern, stable in (("android", "*.apk", "ShieldHero-Android.apk"),):
             rel = next((r for r in rels if platform_of(r["tagName"]) == plat), None)
             if not rel:
                 continue
@@ -123,23 +87,20 @@ def main():
             shutil.move(files[0], dst)
             shutil.rmtree(tmp, ignore_errors=True)
             data[plat] = entry(dst, version_of(rel["tagName"]), rel["publishedAt"], stable)
-        for r in rels[:14]:
-            plat = platform_of(r["tagName"])
-            if plat:
-                title = re.sub(r"^ShieldHero( PC| Linux)? [\d.]+( [—-] )?", "", r["name"] or "").strip() or "Release"
-                data["releases"].append({"platform": plat, "version": version_of(r["tagName"]), "title": title,
-                                         "date": r["publishedAt"], "tag": r["tagName"]})
+        for r in [r for r in rels if platform_of(r["tagName"]) == "android"][:14]:
+            title = re.sub(r"^ShieldHero( PC| Linux)? [\d.]+( [—-] )?", "", r["name"] or "").strip() or "Release"
+            data["releases"].append({"platform": "android", "version": version_of(r["tagName"]), "title": title,
+                                     "date": r["publishedAt"], "tag": r["tagName"]})
 
-    data["linux"] = linux_tarball(dl)
     with open(os.path.join(out, "downloads.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     # A plain checksum file, for people who prefer sha256sum -c.
     with open(os.path.join(dl, "SHA256SUMS.txt"), "w", encoding="utf-8", newline="\n") as f:
-        for plat in ("android", "windows", "linux"):
+        for plat in ("android",):
             if plat in data:
                 f.write("%s  %s\n" % (data[plat]["sha256"], data[plat]["name"]))
     print("site in", out)
-    for plat in ("android", "windows", "linux"):
+    for plat in ("android",):
         if plat in data:
             d = data[plat]
             print(" ", plat, d["version"], d["name"], d["size"], d["sha256"][:16])

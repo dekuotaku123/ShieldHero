@@ -10,8 +10,8 @@
 
 <p>
 <img alt="Android" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-<img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white">
-<img alt="Linux" src="https://img.shields.io/badge/Linux-systemd-FCC624?style=for-the-badge&logo=linux&logoColor=black">
+<img alt="Windows: coming soon" src="https://img.shields.io/badge/Windows-coming%20soon-0078D4?style=for-the-badge&logo=windows&logoColor=white">
+<img alt="Linux: coming soon" src="https://img.shields.io/badge/Linux-coming%20soon-FCC624?style=for-the-badge&logo=linux&logoColor=black">
 </p>
 <p>
 <a href="../../releases"><img alt="Latest Android release" src="https://img.shields.io/github/v/release/dekuotaku123/ShieldHero?filter=v*&label=android%20release&style=flat-square&color=9B87F5"></a>
@@ -22,8 +22,8 @@
 </p>
 
 <a href="../../releases"><img alt="Download for Android" src="https://img.shields.io/badge/⬇%20Download-Android%20APK-3DDC84?style=for-the-badge"></a>
-<a href="../../releases?q=pc-v"><img alt="Download for Windows" src="https://img.shields.io/badge/⬇%20Download-Windows-0078D4?style=for-the-badge"></a>
-<a href="linux/"><img alt="Install on Linux" src="https://img.shields.io/badge/🐧%20Install-Linux-FCC624?style=for-the-badge"></a>
+<img alt="Windows: coming soon" src="https://img.shields.io/badge/🪟%20Windows-coming%20soon-0078D4?style=for-the-badge">
+<img alt="Linux: coming soon" src="https://img.shields.io/badge/🐧%20Linux-coming%20soon-FCC624?style=for-the-badge">
 
 </div>
 
@@ -78,7 +78,7 @@
 <td width="33%" valign="top">
 
 ### 🪟 Windows
-**Status:** 🧪 Early releases
+**Status:** 🔜 Coming soon
 
 - 🔐 Every network adapter locked to family DNS
 - 🧱 Firewall rules stop DNS workarounds
@@ -94,7 +94,7 @@
 <td width="33%" valign="top">
 
 ### 🐧 Linux
-**Status:** 🧪 In testing
+**Status:** 🔜 Coming soon
 
 - 🔐 nftables sends all DNS through ShieldHero
 - 🧹 Local DNS filter blocks whole sites *and* subdomains

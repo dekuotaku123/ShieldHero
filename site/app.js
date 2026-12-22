@@ -1,20 +1,10 @@
-// ShieldHero website: fills the download cards from downloads.json (written when the site is published, from the
-// actual release files: version, size, date and SHA-256), picks the visitor's platform, runs the tabs.
+// ShieldHero website: fills the Android download card from downloads.json (written when the site is published, from
+// the actual release file: version, size, date and SHA-256) and lists recent releases.
 // No analytics, no cookies, no third-party requests.
 (function () {
   'use strict';
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
-
-  const NAMES = { windows: 'Windows', android: 'Android', linux: 'Linux' };
-
-  function detect() {
-    const ua = navigator.userAgent || '';
-    if (/Android/i.test(ua)) return 'android';
-    if (/Windows/i.test(ua)) return 'windows';
-    if (/Linux|X11|CrOS/i.test(ua)) return 'linux';
-    return 'windows';
-  }
 
   function size(bytes) {
     if (!bytes) return '';
@@ -36,34 +26,6 @@
     toast.timer = setTimeout(() => t.classList.remove('show'), 1800);
   }
 
-  // ---- tabs ----
-  function selectTab(name, focus) {
-    $$('.tabs [role="tab"]').forEach((b) => {
-      const on = b.dataset.tab === name;
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-      b.tabIndex = on ? 0 : -1;
-      if (on && focus) b.focus();
-    });
-    $$('.tabpanel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + name));
-    $$('[data-perm]').forEach((t) => { t.hidden = t.dataset.perm !== name; });
-  }
-
-  function setupTabs() {
-    $$('.tabs').forEach((list) => {
-      const tabs = $$('[role="tab"]', list);
-      tabs.forEach((b, i) => {
-        b.addEventListener('click', () => selectTab(b.dataset.tab));
-        b.addEventListener('keydown', (e) => {
-          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-          const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-          selectTab(next.dataset.tab, false);
-          next.focus();
-        });
-      });
-    });
-    $$('[data-goto]').forEach((a) => a.addEventListener('click', () => selectTab(a.dataset.goto)));
-  }
-
   // ---- downloads ----
   function fill(platform, info) {
     $$('[data-dl="' + platform + '"]').forEach((card) => {
@@ -79,28 +41,24 @@
     });
   }
 
-  function setPrimary(platform, data) {
+  function setPrimary(info) {
     const btn = $('#primaryDownload');
-    if (!btn) return;
-    const info = data && data[platform];
-    $('#primaryLabel').textContent = 'Download for ' + NAMES[platform];
-    $('#primaryMeta').textContent = info ? ('Version ' + info.version + (info.size ? ' · ' + size(info.size) : '')) : 'Free · no account';
-    btn.href = info && info.file ? info.file : '#download';
-    if (info && info.file) btn.setAttribute('download', info.name || ''); else btn.removeAttribute('download');
-    btn.dataset.goto = platform;
-    $$('.hero .alt [data-goto]').forEach((a) => { a.hidden = a.dataset.goto === platform; });
+    if (!btn || !info) return;
+    $('#primaryMeta').textContent = 'Version ' + info.version + (info.size ? ' · ' + size(info.size) : '') + ' · APK';
+    if (info.file) { btn.href = info.file; btn.setAttribute('download', info.name || ''); }
   }
 
   function releases(list) {
     const box = $('#changelog');
-    if (!box || !list || !list.length) return;
+    list = (list || []).filter((r) => r.platform === 'android');   // only the Android app is offered for now
+    if (!box || !list.length) return;
     box.innerHTML = '';
     list.forEach((r) => {
       const row = document.createElement('div');
       row.className = 'release';
       const left = document.createElement('div');
-      left.innerHTML = '<span class="pill ' + (r.platform === 'windows' ? 'blue' : r.platform === 'linux' ? 'yellow' : 'green') + '"></span>';
-      left.firstChild.textContent = NAMES[r.platform] + ' ' + r.version;
+      left.innerHTML = '<span class="pill green"></span>';
+      left.firstChild.textContent = 'Android ' + r.version;
       const right = document.createElement('div');
       const h = document.createElement('b');
       h.textContent = r.title;
@@ -126,19 +84,14 @@
     });
   }
 
-  const platform = detect();
-  setupTabs();
   setupCopy();
-  selectTab(platform);
-  setPrimary(platform, null);
   const year = $('#year'); if (year) year.textContent = new Date().getFullYear();
 
   fetch('downloads.json', { cache: 'no-cache' })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
     .then((data) => {
-      ['android', 'windows', 'linux'].forEach((p) => { if (data[p]) fill(p, data[p]); });
-      setPrimary(platform, data);
+      if (data.android) { fill('android', data.android); setPrimary(data.android); }
       releases(data.releases);
     })
-    .catch(() => { /* keep the static text; the links still go to the latest files */ });
+    .catch(() => { /* keep the static text; the links still go to the latest file */ });
 })();
