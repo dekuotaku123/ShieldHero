@@ -36,7 +36,9 @@ class AppContainer(
     val pinStore: PinStore by lazy { PinStore(appContext, secureFile) }
     val psl: PublicSuffixList by lazy { appContext.assets.open(PublicSuffixList.ASSET_NAME).use { PublicSuffixList.parse(it) } }
 
-    val engine = BlockingEngine(scope, settings, db) { psl }
+    /** Shared block/white lists from github.com/dekuotaku123/ShieldHero (lists folder). */
+    val sharedLists = com.shieldhero.app.services.lists.SharedListsRepository(appContext, scope) { psl }
+    val engine = BlockingEngine(scope, settings, db, { psl }, sharedLists.snapshot)
     val guard = ProtectionGuard(settings, engine, { pinStore }, db.partnerDao())
     val backup = BackupManager(db, settings)
     val installedApps = InstalledAppsRepository(appContext)

@@ -114,6 +114,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val profileId by vm.profileId.collectAsStateWithLifecycle()
+    val sharedState by c.sharedLists.state.collectAsStateWithLifecycle()
     val gate = LocalUnlockGate.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
@@ -247,6 +248,9 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                     item { BlockAllowSwitch(showAllowlist, "filter_blocked", "filter_allow") { showAllowlist = it } }
                     val type = if (showAllowlist) RuleType.ALLOW_DOMAIN else RuleType.DOMAIN
                     ruleList(inProfile.filter { it.type == type && matches(it) }, Icons.Rounded.Language, if (showAllowlist) "Allowlist is empty" else "No blocked websites yet", ::toggleRule, ::deleteRule)
+                    if (!showAllowlist && profileId == GLOBAL_PROFILE_ID) {
+                        sharedBlockedSection(sharedState.blocked.filter { query.isBlank() || it.contains(query, true) }, c.sharedLists)
+                    }
                     if (!showAllowlist) {
                         item { SectionHeader("Built-in categories") }
                         item {
@@ -446,6 +450,33 @@ private fun LazyListScope.ruleList(
                 }
                 Spacer(Modifier.width(8.dp))
                 InkCircleButton(Icons.Rounded.Delete, "Delete", Modifier.testTag("rule_delete_${r.value}")) { onDelete(r) }
+            }
+        }
+    }
+}
+
+/**
+ * Sites from the shared GitHub blocklist: read-only here (no switch, no delete). Removing a line on
+ * GitHub removes the site at the next check.
+ */
+private fun LazyListScope.sharedBlockedSection(sites: List<String>, repo: com.shieldhero.app.services.lists.SharedListsRepository) {
+    item { SectionHeader("From your shared list (GitHub)") }
+    item { BentoCard(Modifier.fillMaxWidth()) { com.shieldhero.app.ui.common.SharedListsRow(repo) } }
+    itemsIndexed(sites, key = { _, s -> "shared:$s" }) { i, site ->
+        Surface(shape = RoundedCornerShape(24.dp), color = TaskCards.at(i).copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth().testTag("shared_row_$site")) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(site, style = MaterialTheme.typography.titleMedium, color = TaskCards.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Language, null, tint = TaskCards.Ink.copy(alpha = 0.7f), modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "From your shared list (GitHub) · incl. subdomains · remove it on GitHub",
+                            style = MaterialTheme.typography.labelSmall, color = TaskCards.Ink.copy(alpha = 0.7f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }

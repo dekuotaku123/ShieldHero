@@ -463,6 +463,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     Icons.Rounded.Refresh,
                     Modifier.testTag("check_updates"),
                 ) { scope.launch { com.shieldhero.app.services.update.AppUpdater.checkForUi(context.applicationContext, manual = true) } }
+                com.shieldhero.app.ui.common.SharedListsRow(c.sharedLists)
             }
         }
         item {

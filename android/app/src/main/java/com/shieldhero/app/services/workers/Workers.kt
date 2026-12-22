@@ -109,11 +109,23 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     }
 }
 
+/**
+ * Every 30 minutes (on any network): fetches the shared lists if the last check is over 3 hours old.
+ * A failed check is not retried early; the last good lists stay in use until the next one.
+ */
+class SharedListsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        runCatching { applicationContext.container.sharedLists.checkIfDue() }
+        return Result.success()
+    }
+}
+
 object WorkScheduler {
     private const val PERMISSION_WORK = "shield-permissions"
     private const val SCHEDULE_WORK = "shield-schedule"
     private const val SUMMARY_WORK = "shield-summary"
     private const val UPDATE_WORK = "shield-update-check"
+    private const val LISTS_WORK = "shield-shared-lists"
 
     fun ensureScheduled(context: Context) {
         val wm = WorkManager.getInstance(context)
@@ -130,6 +142,12 @@ object WorkScheduler {
             PeriodicWorkRequestBuilder<UpdateCheckWorker>(6, TimeUnit.HOURS)
                 .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
                 .setInitialDelay(10, TimeUnit.MINUTES)
+                .build(),
+        )
+        wm.enqueueUniquePeriodicWork(
+            LISTS_WORK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SharedListsWorker>(30, TimeUnit.MINUTES)
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
                 .build(),
         )
         val now = LocalDateTime.now()

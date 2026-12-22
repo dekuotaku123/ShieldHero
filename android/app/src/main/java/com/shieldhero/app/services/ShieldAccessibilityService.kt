@@ -430,7 +430,9 @@ class ShieldAccessibilityService : AccessibilityService() {
         scanInFlight = true
         worker.execute {
             try {
-                val text = collectText(root, maxNodes = 3_000, maxChars = 60_000)
+                // Shared whitelist ("name only"): the page's whitelisted name (e.g. "EarthPorn") doesn't
+                // count as an explicit word; every other word on the page still does.
+                val text = policy.textForWordChecks(url, collectText(root, maxNodes = 3_000, maxChars = 60_000))
                 val verdict = AdultContentClassifier.classify(text, sensitivity, policy.allowedKeywords)
                 if (verdict.explicit) handler.post { onExplicitPage(pkg, url, host, verdict) }
             } catch (_: Exception) {

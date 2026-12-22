@@ -23,6 +23,11 @@ class ShieldApp : Application() {
             container.settings.migrateStrictLock()
             container.settings.capLongLocks()
         }
+        // Shared lists from GitHub: soon after start if the last check is over 3 hours old.
+        container.scope.launch {
+            kotlinx.coroutines.delay(15_000)
+            runCatching { container.sharedLists.checkIfDue() }
+        }
         // Re-lock the app whenever it leaves the foreground.
         com.shieldhero.app.services.PermissionWatchdog.checkAsync(this, delayMs = 3_000)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

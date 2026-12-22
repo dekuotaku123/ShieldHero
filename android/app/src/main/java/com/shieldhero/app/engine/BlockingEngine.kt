@@ -8,6 +8,7 @@ import com.shieldhero.app.domain.ActivePolicy
 import com.shieldhero.app.domain.PolicyCompiler
 import com.shieldhero.app.domain.PolicyInputs
 import com.shieldhero.app.domain.PublicSuffixList
+import com.shieldhero.app.domain.SharedListsSnapshot
 import com.shieldhero.app.domain.model.BlockHit
 import com.shieldhero.app.domain.model.Profile
 import com.shieldhero.app.domain.model.Rule
@@ -31,6 +32,8 @@ data class EngineInputs(
     val rules: List<Rule>,
     val profiles: List<Profile>,
     val schedules: List<WeeklySchedule>,
+    /** Shared lists from GitHub (blocklist + built-in and matured whitelist). */
+    val shared: SharedListsSnapshot = SharedListsSnapshot.EMPTY,
 )
 
 class BlockingEngine(
@@ -38,6 +41,7 @@ class BlockingEngine(
     settingsRepo: SettingsRepository,
     private val db: AppDatabase,
     pslProvider: () -> PublicSuffixList,
+    sharedLists: StateFlow<SharedListsSnapshot> = kotlinx.coroutines.flow.MutableStateFlow(SharedListsSnapshot.EMPTY),
 ) {
     private val psl by lazy(pslProvider)
 
@@ -46,8 +50,9 @@ class BlockingEngine(
         db.ruleDao().observeAll(),
         db.profileDao().observeAll(),
         db.scheduleDao().observeAll(),
-    ) { s, rules, profiles, schedules ->
-        EngineInputs(s, rules.map { it.toDomain() }, profiles.map { it.toDomain() }, schedules.map { it.toDomain() })
+        sharedLists,
+    ) { s, rules, profiles, schedules, shared ->
+        EngineInputs(s, rules.map { it.toDomain() }, profiles.map { it.toDomain() }, schedules.map { it.toDomain() }, shared)
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private data class CacheKey(val inputs: EngineInputs, val minute: Long, val focusActive: Boolean)
@@ -81,6 +86,8 @@ class BlockingEngine(
                 focusActive = focusActive,
                 safeSearch = true, // always enforced; there is no off switch
                 contentScan = inp.settings.contentSensitivity.takeIf { inp.settings.contentScan },
+                sharedBlocked = inp.shared.blocked,
+                whitelist = inp.shared.whitelist,
             ),
             LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault()),
             psl,

@@ -21,6 +21,10 @@ data class PolicyInputs(
     val safeSearch: Boolean,
     /** Page-text scanning level, or null when disabled. */
     val contentScan: com.shieldhero.app.domain.model.ContentSensitivity? = null,
+    /** Sites from the shared GitHub blocklist: blocked everywhere, like the "Always on" custom blocklist. */
+    val sharedBlocked: List<String> = emptyList(),
+    /** Built-in + matured GitHub whitelist entries ("name only" exemption from word rules). */
+    val whitelist: List<WhitelistEntry> = emptyList(),
 )
 
 /** The compiled, ready-to-query policy for one moment in time. */
@@ -37,6 +41,11 @@ class ActivePolicy(
     val contentScan: com.shieldhero.app.domain.model.ContentSensitivity? = null,
     /** Allowlisted words (lower case); also ignored by the page-text scanner. */
     val allowedKeywords: Set<String> = emptySet(),
+    /**
+     * Shared whitelist ("name only"): a covered URL is exempt from keyword rules on its name and
+     * address only. Domain lists, the DNS filter, the Reddit NSFW guard and image checks still apply.
+     */
+    private val whitelist: WhitelistMatcher = WhitelistMatcher(emptyList()),
 ) {
     /** True when the user explicitly allow-listed this URL's domain; such pages are never content-scanned. */
     fun isAllowlisted(url: String): Boolean = domainMatcher.match(url) is DomainVerdict.Allowed
@@ -58,7 +67,7 @@ class ActivePolicy(
             is DomainVerdict.Blocked -> return BlockHit(BlockKind.DOMAIN, v.rule, url)
             DomainVerdict.NoMatch -> Unit
         }
-        val kw = keywordMatcher.firstMatch(url) ?: return null
+        val kw = keywordMatcher.firstMatch(whitelist.keywordText(url) ?: url) ?: return null
         return BlockHit(BlockKind.KEYWORD, kw.pattern, url)
     }
 
@@ -73,6 +82,12 @@ class ActivePolicy(
     }
 
     fun rootDomain(url: String): String? = domainMatcher.rootDomain(url)
+
+    /** The whitelist entry covering [url], if any. */
+    fun whitelistEntry(url: String): WhitelistEntry? = whitelist.match(url)
+
+    /** Page/screen text for word checks: the name of a whitelisted [url] (e.g. "EarthPorn") is removed. */
+    fun textForWordChecks(url: String, text: String): String = whitelist.stripName(url, text)
 
     val isEmpty: Boolean get() = appRules.isEmpty() && feeds.isEmpty() && keywordMatcher.size == 0
 }
@@ -103,7 +118,8 @@ object PolicyCompiler {
 
         val categories = inputs.enabledCategories.mapNotNull { BuiltInLists.category(it) }
         val blockedDomains = rules.filter { it.type == RuleType.DOMAIN }.map { it.value } +
-            categories.flatMap { it.domains }
+            categories.flatMap { it.domains } +
+            inputs.sharedBlocked.filter { DomainNormalizer.isIpLiteral(it) || !psl.isPublicSuffix(it) }
         val allowedDomains = rules.filter { it.type == RuleType.ALLOW_DOMAIN }.map { it.value }
 
         val allowedKeywords = rules.filter { it.type == RuleType.ALLOW_KEYWORD }.map { it.value.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
@@ -125,6 +141,7 @@ object PolicyCompiler {
             profileNames = names,
             contentScan = inputs.contentScan?.takeIf { "adult" in inputs.enabledCategories },
             allowedKeywords = allowedKeywords,
+            whitelist = WhitelistMatcher(SharedLists.usable(inputs.whitelist, psl)),
         )
     }
 }
