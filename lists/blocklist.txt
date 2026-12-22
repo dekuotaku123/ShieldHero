@@ -1,0 +1,3 @@
+# ShieldHero blocklist: extra sites to block on every device (PC, Android, Linux).
+# One site per line, e.g. example.com (also blocks its subdomains). Lines starting with # are notes.
+# Additions apply at the next check (every few hours). Removing a line here unblocks the site at the next check.
