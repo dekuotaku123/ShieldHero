@@ -33,6 +33,14 @@
 
 <div align="center">
 
+### 📱 Android
+
+| 🛡️ Home | 🚫 Blocklist | ⏱️ Focus | 📊 Insights | ⚙️ Settings |
+|:---:|:---:|:---:|:---:|:---:|
+| <img src="docs/images/android-home.png" width="160" alt="Home: protection is on, clean streak"> | <img src="docs/images/android-blocklist.png" width="160" alt="Blocklist: apps, websites, keywords, feeds"> | <img src="docs/images/android-focus.png" width="160" alt="Focus sessions and blocking profiles"> | <img src="docs/images/android-insights.png" width="160" alt="Insights: streak and what got blocked"> | <img src="docs/images/android-settings.png" width="160" alt="Settings: protection, setup, DNS filter"> |
+
+### 💻 Desktop
+
 | 🪟 Windows dashboard | 🐧 Linux dashboard |
 |:---:|:---:|
 | <img src="docs/images/windows-dashboard.png" width="420" alt="ShieldHero PC dashboard"> | <img src="docs/images/linux-dashboard.png" width="420" alt="ShieldHero Linux control page"> |
@@ -43,7 +51,7 @@
 
 </div>
 
-<sub>Desktop screenshots use sample data.</sub>
+<sub>Desktop screenshots use sample data; Android screenshots are from a test phone.</sub>
 
 ---
 
