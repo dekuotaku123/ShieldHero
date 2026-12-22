@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShieldHero: free porn blocker for Android, Windows and Linux</title>
+<meta name="description" content="ShieldHero is a free blocker for porn and distractions on Android, Windows and Linux. No account, no ads, no analytics. Filtering happens on your device, and it is built to be hard to switch off in a weak moment.">
+<meta name="theme-color" content="#FDF3E3">
+<meta property="og:title" content="ShieldHero: free porn blocker for Android, Windows and Linux">
+<meta property="og:description" content="No account, no ads, no analytics. Filtering happens on your device.">
+<meta property="og:image" content="images/logo.png">
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Icons (drawn here, nothing loaded from other sites) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5c2.6 1.5 5 2.1 7.2 2.1.4 0 .8.3.8.8v5.7c0 5.1-3.4 8.7-8 10.4-4.6-1.7-8-5.3-8-10.4V5.4c0-.5.4-.8.8-.8 2.2 0 4.6-.6 7.2-2.1z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M4 20 20 4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-dns" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="9" cy="10" r="2" fill="currentColor"/><path d="m4 18 5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10.5 9v6l5-3z" fill="currentColor"/></symbol>
+  <symbol id="i-browser" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M2.5 9h19" stroke="currentColor" stroke-width="2.2"/><path d="m9 13 6 5m0-5-6 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16 4H6.5A2.5 2.5 0 0 0 4 6.5V16" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 9v4l3 2M9 2.5h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.7" fill="currentColor"/><circle cx="4.5" cy="12" r="1.7" fill="currentColor"/><circle cx="4.5" cy="18" r="1.7" fill="currentColor"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m5 7H3" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-clone" viewBox="0 0 24 24"><rect x="3" y="7" width="11" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="10" y="3" width="11" height="14" rx="2.5" fill="currentColor" opacity=".35" stroke="currentColor" stroke-width="2.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.4 6.6 7.1.3-5.6 4.4 2 6.8L12 16.6l-5.9 4 2-6.8L2.5 9.4l7.1-.3z" fill="#FFD93D" stroke="#121212" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+</svg>
+
+<nav class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="images/logo.png" alt="">ShieldHero</a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#lock">The lock</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#faq">FAQ</a>
+      <a class="btn" href="#download"><svg class="icon"><use href="#i-down"/></svg>Download</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <span class="shape dot" style="background:var(--red);left:3%;top:60px"></span>
+  <span class="shape sq" style="background:var(--teal);left:46%;top:30px"></span>
+  <span class="shape dia" style="background:var(--yellow);right:4%;top:120px"></span>
+  <svg class="shape star" style="left:40%;bottom:40px"><use href="#i-star"/></svg>
+  <div class="wrap">
+    <div>
+      <span class="kicker">Free · No account · No ads</span>
+      <h1>Block porn.<br><span class="hl">Keep your focus.</span></h1>
+      <p class="lead">ShieldHero is a free blocker for <b>Android, Windows and Linux</b>. It filters adult sites, searches, images and short-video feeds on your own device, and it is built to be <b>hard to switch off in a weak moment</b>.</p>
+      <div class="row">
+        <a class="btn big" id="primaryDownload" href="#download">
+          <svg class="icon"><use href="#i-down"/></svg>
+          <span class="stack"><span id="primaryLabel">Download</span><small id="primaryMeta">Free · no account</small></span>
+        </a>
+        <a class="btn white big" href="#how">How it works</a>
+      </div>
+      <p class="alt">Also for: <a href="#download" data-goto="android">Android</a><a href="#download" data-goto="windows">Windows</a><a href="#download" data-goto="linux">Linux</a></p>
+      <div class="row trust">
+        <span class="pill green"><svg class="icon"><use href="#i-check"/></svg>No account needed</span>
+        <span class="pill yellow"><svg class="icon"><use href="#i-eye"/></svg>No ads, no analytics</span>
+        <span class="pill teal"><svg class="icon"><use href="#i-shield"/></svg>Filtering stays on your device</span>
+        <span class="pill purple"><svg class="icon"><use href="#i-code"/></svg>Source code on GitHub</span>
+      </div>
+    </div>
+    <div class="mock" aria-hidden="true">
+      <div class="card phone"><img src="images/android-home.png" alt=""></div>
+      <div class="card denied">
+        <div class="shield"><svg width="30" height="30" style="color:#fff"><use href="#i-shield"/></svg></div>
+        <b>Access Denied</b>
+        <span class="pill yellow" style="margin-top:10px">This site is on your block list.</span>
+      </div>
+      <div class="card switch-card"><span class="switch on"></span><b>Protection is on</b></div>
+    </div>
+  </div>
+</header>
+
+<section class="band" style="padding:40px 0">
+  <div class="wrap grid g4">
+    <div><h2 style="margin:0">919</h2><b>adult sites built in</b><div class="muted">on every platform, plus a family DNS filter</div></div>
+    <div><h2 style="margin:0">196k</h2><b>domains in the browser extension</b><div class="muted">on Windows (Chrome, Brave, Edge)</div></div>
+    <div><h2 style="margin:0">3</h2><b>platforms</b><div class="muted">Android 8+, Windows 10/11, Linux with systemd</div></div>
+    <div><h2 style="margin:0">0</h2><b>accounts, ads or trackers</b><div class="muted">no analytics or crash-reporting code at all</div></div>
+  </div>
+</section>
+
+<!-- ============================== DOWNLOAD ============================== -->
+<section id="download">
+  <span class="shape dot" style="background:var(--purple);right:6%;top:70px"></span>
+  <span class="shape sq" style="background:var(--yellow);left:2%;top:220px"></span>
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Download</span>
+      <h2>Pick your device</h2>
+      <p>Every file is the same one published in the project's releases, with its size and SHA-256 checksum shown so you can check it.
+        Nothing is bundled: no toolbars, no other apps.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Platform">
+      <button role="tab" data-tab="android" aria-selected="false" aria-controls="panel-android">📱 Android</button>
+      <button role="tab" data-tab="windows" aria-selected="false" aria-controls="panel-windows">🪟 Windows</button>
+      <button role="tab" data-tab="linux" aria-selected="false" aria-controls="panel-linux">🐧 Linux</button>
+    </div>
+
+    <!-- Android -->
+    <div class="tabpanel" id="panel-android" role="tabpanel">
+      <div class="platform">
+        <div class="grid" style="gap:22px">
+          <div class="card shot phones">
+            <img src="images/android-home.png" alt="Home screen: protection is on, clean streak">
+            <img src="images/android-blocklist.png" alt="Blocklist: apps, websites, keywords and feeds">
+            <img src="images/android-insights.png" alt="Insights: clean streak and what got blocked">
+          </div>
+          <div class="card">
+            <h3>Install in 4 steps</h3>
+            <ol class="steps">
+              <li>Download the APK below on your phone.</li>
+              <li>When Android asks, allow <b>Install unknown apps</b> for your browser or file manager. This is normal for any app that isn't from the Play Store.</li>
+              <li>Open ShieldHero and follow the setup. It explains each permission before asking (see <a href="#permissions">what each one is for</a>).</li>
+              <li>On Android 13 and newer, if the Accessibility switch is greyed out: <b>Settings › Apps › ShieldHero › ⋮ › Allow restricted settings</b>, then try again.</li>
+            </ol>
+          </div>
+        </div>
+        <div class="grid" style="gap:22px">
+          <div class="card dl" data-dl="android">
+            <span class="tag">Android 8.0 or newer · phones and tablets</span>
+            <h3 style="margin-top:14px">ShieldHero for Android</h3>
+            <dl class="meta">
+              <dt>Version</dt><dd class="v-version">latest</dd>
+              <dt>Released</dt><dd class="v-date">–</dd>
+              <dt>Size</dt><dd class="v-size">about 3 MB</dd>
+              <dt>File</dt><dd class="v-file mono">ShieldHero-Android.apk</dd>
+            </dl>
+            <a class="btn white big v-link" href="downloads/ShieldHero-Android.apk" download><svg class="icon"><use href="#i-down"/></svg>Download APK</a>
+            <p style="margin:18px 0 6px;font-weight:800">SHA-256 checksum</p>
+            <div class="hash"><span class="v-hash">…</span><button class="copy" type="button">Copy</button></div>
+            <p style="margin:14px 0 6px;font-weight:800">Signing certificate (SHA-256)</p>
+            <div class="hash"><span>009ae85da580aa496d3b41608f369ba90daf85186875c3aaa986c55604697da1</span><button class="copy" type="button" data-text="009ae85da580aa496d3b41608f369ba90daf85186875c3aaa986c55604697da1">Copy</button></div>
+            <p class="muted" style="font-size:14px;margin:10px 0 0">Every ShieldHero release is signed with this certificate. Updates only install if it matches.</p>
+          </div>
+          <div class="warnbox"><b>Why your phone may warn you.</b> ShieldHero isn't on the Play Store, so Android asks before installing it, and Google Play Protect may warn about an app that uses Accessibility, device administrator and a VPN. Those are exactly the tools a blocker needs to see which site is open and to stop itself being removed on impulse. <a href="#permissions">See why each one is needed</a>.</div>
+          <div class="infobox"><b>Updates.</b> The app checks the project's releases for a new version every 6 hours and asks before installing it. It only installs an update signed with the same certificate as the app you already have.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Windows -->
+    <div class="tabpanel" id="panel-windows" role="tabpanel">
+      <div class="platform">
+        <div class="grid" style="gap:22px">
+          <div class="card shot"><img src="images/windows-dashboard.png" alt="ShieldHero PC dashboard: protection on, locked DNS, built-in sites"></div>
+          <div class="card">
+            <h3>Install</h3>
+            <ol class="steps">
+              <li>Run the Setup file and accept the administrator prompt. If Windows shows <b>"Windows protected your PC"</b>, choose <b>More info › Run anyway</b> (see why below).</li>
+              <li>Press <b>Install</b>. ShieldHero PC starts with Windows and appears in <b>Settings › Apps › Installed apps</b> like any other program.</li>
+              <li>Open <b>ShieldHero PC</b> from the Start menu. It opens in its own window.</li>
+              <li>Add the ShieldHero extension to Chrome, Brave or Edge once: open the extensions page, turn on <b>Developer mode</b>, press <b>Load unpacked</b> and choose the folder the app shows you. Then turn on "close it unless the extension is running" for that browser.</li>
+            </ol>
+          </div>
+        </div>
+        <div class="grid" style="gap:22px">
+          <div class="card dl" data-dl="windows">
+            <span class="tag">Windows 10 or 11 · 64-bit</span>
+            <h3 style="margin-top:14px">ShieldHero PC</h3>
+            <dl class="meta">
+              <dt>Version</dt><dd class="v-version">latest</dd>
+              <dt>Released</dt><dd class="v-date">–</dd>
+              <dt>Size</dt><dd class="v-size">about 19 MB</dd>
+              <dt>File</dt><dd class="v-file mono">ShieldHero-Windows-Setup.exe</dd>
+            </dl>
+            <a class="btn white big v-link" href="downloads/ShieldHero-Windows-Setup.exe" download><svg class="icon"><use href="#i-down"/></svg>Download Setup</a>
+            <p style="margin:18px 0 6px;font-weight:800">SHA-256 checksum</p>
+            <div class="hash"><span class="v-hash">…</span><button class="copy" type="button">Copy</button></div>
+            <p class="muted" style="font-size:14px;margin:10px 0 0">Needs administrator rights to install, and the WebView2 runtime (already part of Windows 11).</p>
+          </div>
+          <div class="warnbox"><b>Why Windows says "Unknown publisher".</b> The program isn't signed with a paid code-signing certificate, so SmartScreen doesn't recognise it. Check the SHA-256 checksum above instead (<a href="#verify">how</a>). Your browsers will also say <b>"Managed by your organization"</b>: that's the browser rules ShieldHero sets (SafeSearch, no incognito), not a company taking over.</div>
+          <div class="infobox"><b>Updates.</b> The Windows app doesn't update itself. Download a newer Setup from this page; it installs over the old version while protection is off.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Linux -->
+    <div class="tabpanel" id="panel-linux" role="tabpanel">
+      <div class="platform">
+        <div class="grid" style="gap:22px">
+          <div class="card shot"><img src="images/linux-dashboard.png" alt="ShieldHero Linux control page"></div>
+          <div class="card">
+            <h3>Install</h3>
+            <ol class="steps">
+              <li>Download the archive and unpack it: <code>tar xzf ShieldHero-Linux-*.tar.gz</code></li>
+              <li>Read <code>install.sh</code> if you like (it's short), then run <code>cd ShieldHero-Linux-*</code> and <code>sudo ./install.sh</code></li>
+              <li>Open <b>ShieldHero</b> from your app menu, or run <code>shieldhero open</code>. The control page runs on <code>127.0.0.1:47613</code>, only on your own computer.</li>
+            </ol>
+          </div>
+        </div>
+        <div class="grid" style="gap:22px">
+          <div class="card dl" data-dl="linux">
+            <span class="tag">systemd distros · Ubuntu, Debian, Fedora, Arch…</span>
+            <h3 style="margin-top:14px">ShieldHero Linux</h3>
+            <dl class="meta">
+              <dt>Version</dt><dd class="v-version">latest</dd>
+              <dt>Updated</dt><dd class="v-date">–</dd>
+              <dt>Size</dt><dd class="v-size">about 70 KB</dd>
+              <dt>File</dt><dd class="v-file mono">ShieldHero-Linux.tar.gz</dd>
+            </dl>
+            <a class="btn white big v-link" href="downloads/ShieldHero-Linux.tar.gz" download><svg class="icon"><use href="#i-down"/></svg>Download .tar.gz</a>
+            <p style="margin:18px 0 6px;font-weight:800">SHA-256 checksum</p>
+            <div class="hash"><span class="v-hash">…</span><button class="copy" type="button">Copy</button></div>
+            <p class="muted" style="font-size:14px;margin:10px 0 0">Needs root, systemd, Python 3.8+ (standard library only), nftables, openssl and chattr.</p>
+          </div>
+          <div class="warnbox"><b>You run a root script.</b> There is no distro package or package signature yet. The archive is the project's <code>linux/</code> folder, plain Python and shell you can read before running. Check the checksum first.</div>
+          <div class="infobox"><b>Updates.</b> No automatic updates on Linux: download a newer archive and run <code>install.sh</code> again.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== HOW IT WORKS ============================== -->
+<section class="band" id="how">
+  <span class="shape dia" style="background:var(--teal);right:8%;top:60px"></span>
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">How it works</span>
+      <h2>Four layers, all on your device</h2>
+      <p>No single trick gets past it, because each layer catches what the one before can miss.</p>
+    </div>
+    <div class="layers">
+      <div class="layer"><div class="num" style="background:var(--yellow)">1</div>
+        <div class="card"><h3><svg class="icon" style="vertical-align:-4px"><use href="#i-dns"/></svg> Family DNS filter</h3>
+          <p>Adult sites are blocked before they load, by a built-in list of 919 sites plus a family DNS resolver (Cloudflare 1.1.1.3 by default). Windows and Linux lock the DNS setting and block the usual ways around it: other DNS servers, DNS-over-HTTPS and DNS-over-TLS. On Android this is an optional local filter.</p></div></div>
+      <div class="layer"><div class="num" style="background:var(--teal)">2</div>
+        <div class="card"><h3><svg class="icon" style="vertical-align:-4px"><use href="#i-browser"/></svg> Browser rules</h3>
+          <p>SafeSearch is forced on Google, Bing and DuckDuckGo, YouTube runs in Restricted Mode, and incognito / private windows are switched off. Browsers that could skip the rules are closed or blocked.</p></div></div>
+      <div class="layer"><div class="num" style="background:var(--purple)">3</div>
+        <div class="card"><h3><svg class="icon" style="vertical-align:-4px"><use href="#i-search"/></svg> Page, word and image checks</h3>
+          <p>Addresses, searches and page text are checked for adult words, and on Windows nude images are blurred by an AI model that runs inside your browser. Short-video feeds such as Reels and Shorts can be blocked too.</p></div></div>
+      <div class="layer"><div class="num" style="background:var(--red)">4</div>
+        <div class="card"><h3><svg class="icon" style="vertical-align:-4px"><use href="#i-lock"/></svg> The lock</h3>
+          <p>Turning protection off or uninstalling takes deliberate effort: typing a long text by hand, and on Android a waiting period. The urge passes long before the text is typed. <a href="#lock">Exactly what it takes</a>.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== FEATURES ============================== -->
+<section id="features">
+  <span class="shape dot" style="background:var(--yellow);left:4%;top:90px"></span>
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Features</span>
+      <h2>Everything, free</h2>
+      <p>There is no paid version and nothing locked behind a subscription.</p>
+    </div>
+    <div class="grid g3">
+      <div class="card feature"><div class="tile" style="background:var(--red)"><svg><use href="#i-shield"/></svg></div><h3>Adult sites blocked</h3><p>A built-in list plus a family DNS filter, with <code>.xxx</code>, <code>.porn</code> and similar endings blocked outright.</p><div class="plats"><span>Android</span><span>Windows</span><span>Linux</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--yellow)"><svg><use href="#i-search"/></svg></div><h3>SafeSearch forced</h3><p>Google, Bing, DuckDuckGo and YouTube Restricted Mode, always on. On Windows, search engines that can't be made safe are blocked.</p><div class="plats"><span>Android</span><span>Windows</span><span>Linux</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--purple)"><svg><use href="#i-image"/></svg></div><h3>AI image blur</h3><p>Nude images are blurred by an on-device model (NSFW.js) running in your browser. Images are checked locally, never uploaded.</p><div class="plats"><span>Windows</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--teal)"><svg><use href="#i-video"/></svg></div><h3>Short-video feeds</h3><p>YouTube Shorts, Instagram and Facebook Reels, Snapchat Spotlight and TikTok. Reels are hidden in the Windows browser extension too.</p><div class="plats"><span>Android</span><span>Windows</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--blue)"><svg><use href="#i-browser"/></svg></div><h3>No way around through another browser</h3><p>Incognito is off, and browsers that could ignore the rules are blocked or closed when they start, including copies hidden in Dual apps or a work profile on Android.</p><div class="plats"><span>Android</span><span>Windows</span><span>Linux</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--green)"><svg><use href="#i-eye"/></svg></div><h3>Words and page text</h3><p>Adult words in addresses, searches and page text are caught. On Windows, proxy, translate and cache tricks that try to hide a blocked site are caught too.</p><div class="plats"><span>Android</span><span>Windows</span><span>Linux</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--orange)"><svg><use href="#i-list"/></svg></div><h3>Your own lists</h3><p>Add sites, apps and words. A shared blocklist and whitelist on GitHub keep every device in step (<a href="#lists">how</a>).</p><div class="plats"><span>Android</span><span>Windows</span><span>Linux</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--pink)"><svg><use href="#i-timer"/></svg></div><h3>Focus and limits</h3><p>Focus sessions, schedules, blocking profiles and daily time limits for apps.</p><div class="plats"><span>Android</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--stone)"><svg><use href="#i-chart"/></svg></div><h3>Streaks and insights</h3><p>Clean-day streak, milestones, what got blocked and a private journal. All stored only on your phone.</p><div class="plats"><span>Android</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== THE LOCK ============================== -->
+<section class="band" id="lock">
+  <span class="shape sq" style="background:var(--red);right:5%;top:80px"></span>
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">The lock</span>
+      <h2>Hard to switch off. On purpose.</h2>
+      <p>Most blockers lose in the moment someone taps "Disable". ShieldHero makes turning off slow and deliberate, and it tells you exactly what that takes up front.</p>
+    </div>
+    <div class="grid g2" style="align-items:start">
+      <div class="tablewrap">
+        <table class="table">
+          <tr><th>Device</th><th>To turn protection off or uninstall</th></tr>
+          <tr><td>Android</td><td>Type a random text of 200+ words by hand (pasting is refused), then <b>wait 24 hours</b>. You then have 24 hours to make the change. <b>Strict Mode</b> is a fixed 48-hour lock that nothing can end early.</td></tr>
+          <tr><td>Windows</td><td>Type <b>250 random words</b>, shown as a picture so they can't be copied, no faster than real typing. During the first 24 hours after installing, a short text is enough, as a safety net while you try it. Pausing for up to 2 hours or removing a site needs the short text.</td></tr>
+          <tr><td>Linux</td><td>Type 5 to 10 sentences by hand.</td></tr>
+        </table>
+      </div>
+      <div class="card lock-demo">
+        <h3>There is no back door</h3>
+        <ul class="ticks" style="margin-bottom:14px">
+          <li>No master code, no account and no remote unlock, not even by the developer.</li>
+          <li>While protection is on, Android blocks the screens for uninstalling, force-stopping or clearing ShieldHero. Windows stops administrators from stopping or deleting the service.</li>
+          <li>The worst case is waiting (Android) or typing the text (Windows, Linux). You can't be locked out for good.</li>
+        </ul>
+        <div class="typing" aria-hidden="true"><span class="typed">I am choosing to turn off protection and I take responsibility for it. This urge is temporary</span><span class="rest"> and it will pass if I give it a few minutes…</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== PRIVACY ============================== -->
+<section class="dark" id="privacy">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Privacy</span>
+      <h2>Nothing about you leaves your device</h2>
+      <p>No browsing history, no list of what was blocked, no statistics, no settings and no identifiers are ever sent anywhere. There is no account, and no ad, analytics or crash-reporting code in any app. Here is every connection the apps do make, so you can judge for yourself:</p>
+    </div>
+    <div class="tablewrap">
+      <table class="table">
+        <tr><th>Connection</th><th>What and why</th></tr>
+        <tr><td>Family DNS resolver</td><td>Your device's DNS lookups (the names of sites you open) go to a family filter, <b>Cloudflare 1.1.1.3</b> by default. On Android you can pick CleanBrowsing, AdGuard Family or OpenDNS FamilyShield instead, and this only happens with the optional DNS filter on. That's how the filter works; it's the same as any DNS server your internet provider gives you.</td></tr>
+        <tr><td>GitHub: shared lists</td><td>Every 3 hours each app downloads the shared <code>blocklist.txt</code> and <code>whitelist.txt</code> from the project's GitHub (only if they changed). Nothing is sent except a normal web request with the app's version.</td></tr>
+        <tr><td>GitHub: updates (Android)</td><td>Every 6 hours the Android app asks GitHub whether there is a newer release, and downloads it only when you tap Update.</td></tr>
+        <tr><td>Google Play services: fonts (Android)</td><td>The app's fonts are downloadable Google Fonts, fetched by Play services on your phone.</td></tr>
+        <tr><td>SafeSearch addresses (Windows, Linux)</td><td>Every 6 hours the apps look up the addresses of Google's, Bing's, DuckDuckGo's and YouTube's SafeSearch servers.</td></tr>
+        <tr><td>Reddit (Windows extension)</td><td>Only while you're already on reddit.com: reads the community's public "NSFW" flag (<code>about.json</code>) to block 18+ communities.</td></tr>
+        <tr><td>Images on the page (Windows extension)</td><td>Images on the page you're viewing are re-read from the browser cache, without cookies, so the AI can check them locally.</td></tr>
+      </table>
+    </div>
+    <div class="grid g2" style="margin-top:30px">
+      <div class="card"><h3>Stored only on your device</h3><ul class="ticks"><li>Your settings, sites, apps and words</li><li>What got blocked and when (Android keeps 400 days, and you can clear it)</li><li>Streaks, focus sessions and your journal (Android)</li><li>A short event log of what the service changed (Windows, Linux), not your browsing</li></ul></div>
+      <div class="card"><h3>Never collected</h3><ul class="ticks no"><li>Your browsing history or the pages you visit</li><li>Your messages, photos or what's on your screen</li><li>Your name, email, phone number or any account</li><li>Usage statistics, crash reports or advertising IDs</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== PERMISSIONS ============================== -->
+<section id="permissions">
+  <span class="shape dot" style="background:var(--teal);right:4%;top:70px"></span>
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Permissions</span>
+      <h2>What it asks for, and why</h2>
+      <p>A blocker needs strong permissions. Here is each one, in plain words.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Permissions for">
+      <button role="tab" data-tab="android" aria-selected="false">📱 Android</button>
+      <button role="tab" data-tab="windows" aria-selected="false">🪟 Windows</button>
+      <button role="tab" data-tab="linux" aria-selected="false">🐧 Linux</button>
+    </div>
+    <div class="tablewrap" data-perm="android">
+      <table class="table">
+        <tr><th>Permission</th><th>Why ShieldHero needs it</th></tr>
+        <tr><td>Accessibility service</td><td>Reads the address bar of your browser and the text on screen to spot adult sites, words and feeds, and covers the screens used to remove ShieldHero while protection is on. It reads, but cannot tap or type for you. Nothing it reads leaves the phone.</td></tr>
+        <tr><td>Display over other apps</td><td>Shows the block screen on top of the app or site that was blocked.</td></tr>
+        <tr><td>Device administrator</td><td>Used only so Android refuses to uninstall ShieldHero while protection is on. It requests <b>no</b> admin policies: it can't wipe, lock or watch your phone.</td></tr>
+        <tr><td>VPN (optional)</td><td>A local VPN on your phone for the DNS filter. Only DNS lookups go through it; your traffic doesn't go to any VPN server.</td></tr>
+        <tr><td>Usage access</td><td>Daily app time limits and the screen-time figures in Insights.</td></tr>
+        <tr><td>Notifications</td><td>The focus timer, alerts when a permission is lost, and the update notice.</td></tr>
+        <tr><td>Ignore battery optimisation, start at boot</td><td>Keeps protection running after a restart and stops the system killing it.</td></tr>
+        <tr><td>See installed apps</td><td>The app picker, and finding browsers (including cloned ones) to filter.</td></tr>
+        <tr><td>Install apps</td><td>Only to install ShieldHero's own update after you tap Update.</td></tr>
+        <tr><td>Internet</td><td>The shared lists, update checks and forwarding DNS lookups to the family filter.</td></tr>
+        <tr><td>Biometrics (optional)</td><td>Locking the app with your fingerprint or face.</td></tr>
+      </table>
+    </div>
+    <div class="tablewrap" data-perm="windows" hidden>
+      <table class="table">
+        <tr><th>What it does</th><th>Why</th></tr>
+        <tr><td>Administrator rights to install</td><td>Installs a Windows service that runs as SYSTEM, so protection works for every user and can't be closed from Task Manager.</td></tr>
+        <tr><td>DNS settings</td><td>Sets every network adapter to the family filter (Cloudflare 1.1.1.3 / 1.0.0.3), and puts it back when you turn protection off. Virtual-machine adapters are left alone.</td></tr>
+        <tr><td>Windows Firewall rules</td><td>Four outbound rules that block other DNS servers and DNS-over-TLS, so the filter can't be skipped.</td></tr>
+        <tr><td>Hosts file</td><td>A marked section that blocks the built-in sites and maps Google, Bing, DuckDuckGo and YouTube to their SafeSearch servers.</td></tr>
+        <tr><td>Browser policies</td><td>SafeSearch, YouTube Restricted Mode, incognito / InPrivate off, browser DNS-over-HTTPS off and your block list, for Chrome, Brave, Edge and Firefox. This is why browsers show "Managed by your organization".</td></tr>
+        <tr><td>Closing other browsers</td><td>Browsers that could ignore these rules (Opera, Vivaldi, Tor Browser, portable browsers…) are closed when they start.</td></tr>
+        <tr><td>A scheduled task</td><td>Starts the service again within a minute if it's ever stopped.</td></tr>
+        <tr><td>A local control page</td><td>The dashboard talks to the service on <code>127.0.0.1</code> only, with a secret key. It isn't reachable from the network.</td></tr>
+      </table>
+    </div>
+    <div class="tablewrap" data-perm="linux" hidden>
+      <table class="table">
+        <tr><th>What it does</th><th>Why</th></tr>
+        <tr><td>Root and systemd services</td><td>Runs as a system service with a watchdog timer, so protection starts at boot for everyone.</td></tr>
+        <tr><td>nftables rules</td><td>Sends all DNS through a local filter (then to Cloudflare 1.1.1.3) and blocks other DNS servers and DNS-over-TLS / QUIC. The filter never logs which names you look up.</td></tr>
+        <tr><td>/etc/hosts</td><td>A marked section for the built-in sites, SafeSearch and known DNS-over-HTTPS servers.</td></tr>
+        <tr><td>Browser policies and extension</td><td>SafeSearch, no incognito, DNS-over-HTTPS off and a small force-installed extension for Chromium browsers; policies for Firefox.</td></tr>
+        <tr><td>Package-manager hooks</td><td>apt and pacman refuse to install other browsers, Tor and consumer VPN apps; copies installed other ways are removed.</td></tr>
+        <tr><td>Immutable files</td><td>Its own files and settings are made read-only while protection is on, so they can't be edited to switch it off.</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== SHARED LISTS ============================== -->
+<section class="band" id="lists">
+  <div class="wrap grid g2" style="align-items:center">
+    <div>
+      <span class="kicker">Shared lists</span>
+      <h2>One blocklist, every device</h2>
+      <p>The project keeps a shared <code>blocklist.txt</code> and <code>whitelist.txt</code> on GitHub. Every app checks them every few hours.</p>
+      <ul class="ticks">
+        <li>New blocked sites apply at the next check.</li>
+        <li>New whitelist entries wait <b>24 hours</b>, timed by GitHub's clock, so changing the time on your device can't skip it.</li>
+        <li>Sites on the built-in adult list can never be whitelisted.</li>
+        <li>Whitelisting only stops a page's <i>name</i> from triggering the word rules (so r/EarthPorn, r/FoodPorn and r/NoFap open). NSFW posts and images inside are still blocked.</li>
+      </ul>
+    </div>
+    <div class="card" style="background:var(--yellow)">
+      <h3>Who controls these lists?</h3>
+      <p>Whoever can change the project's GitHub repository: the developer. The lists can only add blocks or let named pages through as described here; they can't switch protection off or reach anything on your device. They are public, so anyone can see exactly what is in them.</p>
+      <a class="btn white" href="https://github.com/dekuotaku123/ShieldHero/tree/main/lists" rel="noopener">See the lists</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== VERIFY ============================== -->
+<section id="verify">
+  <span class="shape dia" style="background:var(--purple);left:5%;top:90px"></span>
+  <div class="wrap">
+    <div class="section-head">
+      <span class="kicker">Verify</span>
+      <h2>Check your download</h2>
+      <p>Compare the SHA-256 checksum of the file you downloaded with the one shown above. If they match, you have exactly the published file. A plain list is in <a href="downloads/SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>
+    </div>
+    <div class="grid g3">
+      <div class="card"><h3>🪟 Windows</h3><p>In PowerShell:</p><div class="hash"><span>Get-FileHash .\ShieldHero*.exe</span></div></div>
+      <div class="card"><h3>🐧 Linux / macOS</h3><p>In a terminal:</p><div class="hash"><span>sha256sum ShieldHero-Linux-*.tar.gz</span></div></div>
+      <div class="card"><h3>📱 Android</h3><p>With the Android SDK, the signing certificate must match the one shown above:</p><div class="hash"><span>apksigner verify --print-certs ShieldHero-*.apk</span></div></div>
+    </div>
+    <div class="card" style="margin-top:22px;display:flex;gap:20px;align-items:center;flex-wrap:wrap;background:var(--teal)">
+      <div class="tile" style="background:var(--paper)"><svg><use href="#i-code"/></svg></div>
+      <div style="flex:1;min-width:240px"><h3 style="margin:0 0 4px">Read every line</h3><p style="margin:0">The complete source code of all three apps and the extension is public on GitHub. You can read it, or build the apps yourself.</p></div>
+      <a class="btn white" href="https://github.com/dekuotaku123/ShieldHero" rel="noopener">Source code</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== LIMITS ============================== -->
+<section class="band" id="limits">
+  <div class="wrap grid g2">
+    <div>
+      <span class="kicker">Honest limits</span>
+      <h2>What it can't do</h2>
+      <p>No blocker is perfect. ShieldHero aims for enough friction to get you through the urge, and says plainly where it stops.</p>
+    </div>
+    <ul class="ticks no">
+      <li>Someone determined, with full control of the device, can still remove it: Safe Mode, recovery mode or reinstalling the operating system.</li>
+      <li>VPN apps and mobile hotspots with their own DNS settings are outside its control on Windows. Linux refuses known VPN apps.</li>
+      <li>On Android, the private space on Android 15 and MIUI's Second space are invisible to it, and only supported browsers are filtered (others are blocked).</li>
+      <li>On Windows, Chrome, Brave and Edge need the extension loaded by hand once, and Firefox gets the browser rules and DNS filter but no extension.</li>
+      <li>Hotel and airport Wi-Fi login pages may need a short pause.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================== FAQ ============================== -->
+<section id="faq">
+  <div class="wrap" style="max-width:900px">
+    <div class="section-head">
+      <span class="kicker">FAQ</span>
+      <h2>Questions</h2>
+    </div>
+    <details><summary>Is it really free? What's the catch?</summary><div class="body"><p>It's free, with no ads, no paid tier and no data collection. It was built by one developer who wanted a blocker that actually holds up, and it's shared as-is. The only thing it asks of you is patience with the lock.</p></div></details>
+    <details><summary>Why isn't it on the Play Store or Microsoft Store?</summary><div class="body"><p>The store rules restrict exactly the things a strong blocker needs: using Accessibility to read the screen, blocking its own uninstall, and changing system DNS and browser policies. So it's distributed here instead, with checksums and the full source code so you can check it.</p></div></details>
+    <details><summary>Does it read my messages or watch my screen?</summary><div class="body"><p>On Android, the Accessibility service reads the address bar and text of the screen in front of you, on the phone itself, to spot adult sites and words. It doesn't save your screens, and nothing it reads is sent anywhere. On Windows the browser extension checks the page and its images inside your browser in the same way.</p></div></details>
+    <details><summary>Is the Android VPN sending my traffic somewhere?</summary><div class="body"><p>No. The optional VPN is local to your phone and only DNS lookups pass through it. Blocked names are refused on the phone; the rest are forwarded to the family DNS resolver you picked. Your actual traffic goes directly to the internet as usual.</p></div></details>
+    <details><summary>What if I lock myself out?</summary><div class="body"><p>You can't be locked out for good. On Android the longest wait is 24 hours (48 hours in Strict Mode); on Windows and Linux you type the text. There's no master code, so nobody, including the developer, can unlock it for you any faster.</p></div></details>
+    <details><summary>How do I uninstall it?</summary><div class="body"><p>Turn protection off first (see <a href="#lock">the lock</a>), then uninstall normally: on Android turn off "Uninstall protection" in Settings and uninstall the app; on Windows use <b>Settings › Apps › Installed apps › ShieldHero PC › Uninstall</b>; on Linux run <code>sudo /opt/shieldhero/uninstall.sh</code>. The uninstaller puts your DNS, browser settings, hosts file and firewall back the way they were.</p></div></details>
+    <details><summary>Will it drain my battery or slow things down?</summary><div class="body"><p>It's designed to be light: the checks run on the device without uploading anything, and the Android app has been tuned for battery use. On Xiaomi phones, allow Autostart and set battery mode to "No restrictions" so MIUI doesn't kill it.</p></div></details>
+    <details><summary>Is it open source?</summary><div class="body"><p>All of the source code is public on GitHub, so you can read and build it. The browser extension used on Windows is based on BlockNSFW, which is MIT-licensed (see Credits below).</p></div></details>
+    <details><summary>Why do my browsers say "Managed by your organization"?</summary><div class="body"><p>That's how Chrome, Brave and Edge show that rules were set on this computer: here, the ShieldHero rules for SafeSearch, no incognito and your block list. No company or school is involved, and it goes away when you uninstall.</p></div></details>
+  </div>
+</section>
+
+<!-- ============================== CHANGELOG + CREDITS ============================== -->
+<section class="band" id="changes">
+  <div class="wrap grid g2" style="align-items:start">
+    <div>
+      <span class="kicker">What's new</span>
+      <h2>Recent releases</h2>
+      <div class="card" id="changelog">
+        <div class="release"><div><span class="pill green">Android 1.4.5</span></div><div><b>Shared blocklist and whitelist from GitHub</b></div></div>
+        <div class="release"><div><span class="pill green">Android 1.4.4</span></div><div><b>Automatic updates</b></div></div>
+        <div class="release"><div><span class="pill blue">Windows 1.1.0</span></div><div><b>Installer and uninstaller</b></div></div>
+        <div class="release"><div><span class="pill green">Android 1.4.3</span></div><div><b>Cloned browsers blocked in every profile</b></div></div>
+      </div>
+    </div>
+    <div>
+      <span class="kicker">Credits</span>
+      <h2>Built with</h2>
+      <div class="card">
+        <ul class="ticks">
+          <li>The Windows browser extension is based on <b>BlockNSFW 2.0.15</b> (MIT licence, © BlockNSFW contributors).</li>
+          <li><b>NSFW.js</b> (MIT) and <b>TensorFlow.js</b> (Apache 2.0) for on-device image checks.</li>
+          <li>The <b>Public Suffix List</b> (MPL 2.0).</li>
+          <li>Microsoft's <b>WebView2</b> for the Windows dashboard window.</li>
+          <li>AndroidX and Kotlin libraries (Apache 2.0); Lexend, Plus Jakarta Sans and JetBrains Mono fonts (OFL).</li>
+          <li>Family DNS by <b>Cloudflare for Families</b> (1.1.1.3) by default.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <a class="brand" href="#" style="color:var(--board)"><img src="images/logo.png" alt="">ShieldHero</a>
+        <p style="margin-top:14px">A free blocker for porn and distractions on Android, Windows and Linux. No account, no ads, no analytics.</p>
+      </div>
+      <div><b>Download</b><p><a href="#download" data-goto="android">Android</a><br><a href="#download" data-goto="windows">Windows</a><br><a href="#download" data-goto="linux">Linux</a><br><a href="downloads/SHA256SUMS.txt">Checksums</a></p></div>
+      <div><b>Project</b><p><a href="https://github.com/dekuotaku123/ShieldHero" rel="noopener">Source code</a><br><a href="https://github.com/dekuotaku123/ShieldHero/tree/main/lists" rel="noopener">Shared lists</a><br><a href="https://github.com/dekuotaku123/ShieldHero/issues" rel="noopener">Report a problem</a><br><a href="#privacy">Privacy</a></p></div>
+    </div>
+    <p style="margin-top:30px;opacity:.75;font-size:14px">© <span id="year">2026</span> ShieldHero. This site loads nothing from other websites and sets no cookies.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Publishes the ShieldHero website (site/) to GitHub Pages, with the newest release files served from the site
+# itself. Runs when the site changes, when a release is published, or by hand (Actions > Website > Run workflow).
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/images/**", "linux/**", ".github/workflows/site.yml"]
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Assemble the site and its downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 site/build_site.py --out _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
