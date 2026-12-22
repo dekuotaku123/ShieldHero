@@ -170,17 +170,20 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
         val rule = policy.appRule(pkg)
         if (rule != null) {
+            if (enforceAppRule(pkg, policy, now)) return
+            // An app with a scroll limit and time left: check its usage (disk, so off the main thread).
             val label = c.installedApps.label(pkg)
-            if (rule.quotaMinutes > 0) {
-                // Usage queries hit disk; run them off the main thread.
-                worker.execute {
-                    val hit = policy.checkApp(pkg, label) { c.usage.minutesToday(pkg, maxAgeMs = 0) }
-                    if (hit != null) handler.post { block(hit, GLOBAL_ACTION_HOME) }
+            worker.execute {
+                val used = runCatching { c.usage.minutesToday(pkg, maxAgeMs = 0) }.getOrNull() ?: return@execute
+                val hit = policy.checkApp(pkg, label) { used }
+                if (hit != null) {
+                    markLimitUsedUp(pkg, rule.quotaMinutes, now)
+                    handler.post { block(hit, GLOBAL_ACTION_HOME) }
+                } else {
+                    handler.post { announceTimeLeft(pkg, label, rule.quotaMinutes - used) }
                 }
-                startQuotaWatch(pkg)
-            } else {
-                policy.checkApp(pkg, label) { 0 }?.let { block(it, GLOBAL_ACTION_HOME) }
             }
+            startQuotaWatch(pkg)
             return
         }
         // Browsers we can't read would silently bypass all website filtering.
@@ -196,6 +199,49 @@ class ShieldAccessibilityService : AccessibilityService() {
         policy.feeds.firstOrNull { it.packageName == pkg && it.viewIds == listOf("*") }?.let {
             block(BlockHit(BlockKind.REEL, it.title, "Short-video feed blocked"), GLOBAL_ACTION_HOME)
         }
+    }
+
+    /**
+     * Blocks [pkg] right away when it is on the blocklist, or when its scroll limit is already used
+     * up today. Called on every app switch *and* on every content check (scrolling, typing...), so a
+     * blocked app that slipped open, e.g. by tapping its icon again and again, is closed within a
+     * moment instead of at its next screen change. Returns true when it blocked.
+     */
+    private fun enforceAppRule(pkg: String, policy: ActivePolicy, now: Long): Boolean {
+        val rule = policy.appRule(pkg) ?: return false
+        if (rule.quotaMinutes > 0 && !limitUsedUp(pkg, rule.quotaMinutes, now)) return false
+        val label = applicationContext.container.installedApps.label(pkg)
+        val hit = policy.checkApp(pkg, label) { Int.MAX_VALUE } ?: return false
+        block(hit, GLOBAL_ACTION_HOME)
+        return true
+    }
+
+    // Apps whose scroll limit ran out today: limit (minutes) and the next local midnight.
+    private data class UsedUp(val quotaMinutes: Int, val until: Long)
+    private val usedUp = java.util.concurrent.ConcurrentHashMap<String, UsedUp>()
+
+    private fun limitUsedUp(pkg: String, quotaMinutes: Int, now: Long): Boolean {
+        val u = usedUp[pkg] ?: return false
+        // A changed limit (raised behind the unlock, or lowered) is looked up again.
+        return u.quotaMinutes == quotaMinutes && now < u.until
+    }
+
+    private fun markLimitUsedUp(pkg: String, quotaMinutes: Int, now: Long) {
+        val zone = java.time.ZoneId.systemDefault()
+        val midnight = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        usedUp[pkg] = UsedUp(quotaMinutes, midnight)
+    }
+
+    private val timeLeftShownAt = HashMap<String, Long>()
+    private val lowTimeWarnedAt = HashMap<String, Long>()
+
+    /** On opening an app with a scroll limit: "23 min left today" (at most once a minute per app). */
+    private fun announceTimeLeft(pkg: String, label: String, minutesLeft: Int) {
+        val now = System.currentTimeMillis()
+        if (frontPkg != pkg || now - (timeLeftShownAt[pkg] ?: 0L) < 60_000L) return
+        timeLeftShownAt[pkg] = now
+        val text = if (minutesLeft <= 1) "$label: less than a minute left today" else "$label: $minutesLeft min left today"
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     // ---- Permissions that were switched off ------------------------------------------------------
@@ -247,8 +293,21 @@ class ShieldAccessibilityService : AccessibilityService() {
                 if (!onScreen) return@execute
                 val now = System.currentTimeMillis()
                 if (!c.engine.protectionActive(now)) return@execute
-                val hit = c.engine.policy(now)?.checkApp(pkg, c.installedApps.label(pkg)) { minutes }
-                if (hit != null) handler.post { block(hit, GLOBAL_ACTION_HOME) }
+                val policy = c.engine.policy(now) ?: return@execute
+                val label = c.installedApps.label(pkg)
+                val hit = policy.checkApp(pkg, label) { minutes }
+                val quota = policy.appRule(pkg)?.quotaMinutes ?: 0
+                if (hit != null) {
+                    if (quota > 0) markLimitUsedUp(pkg, quota, now)
+                    handler.post { block(hit, GLOBAL_ACTION_HOME) }
+                } else if (quota > 0 && quota - minutes <= LOW_TIME_MIN) {
+                    handler.post {
+                        if (now - (lowTimeWarnedAt[pkg] ?: 0L) > 30 * 60_000L) {
+                            lowTimeWarnedAt[pkg] = now
+                            Toast.makeText(this@ShieldAccessibilityService, "$label: ${quota - minutes} min left today", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
             }
             if (onScreen) handler.postDelayed(this, QUOTA_WATCH_MS) else quotaPkg = null
         }
@@ -367,6 +426,8 @@ class ShieldAccessibilityService : AccessibilityService() {
 
         if (!settings.protectionActive(now)) return
         val policy = engine.policy(now) ?: return
+        // A blocked app (or one whose scroll limit is used up) that is still on screen: close it now.
+        if (enforceAppRule(pkg, policy, now)) return
 
         val knownIds = BuiltInLists.browserUrlBarIds[pkg]
         if (knownIds != null || pkg in c.installedApps.browserPackages(now)) {
@@ -893,10 +954,25 @@ class ShieldAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private var lastActKey = ""
+    private var lastActAt = 0L
+
+    /**
+     * Closes what is on screen and shows the block screen. Only the *log entry* is debounced: the
+     * block itself runs every time, because an app opened again a second later (tapping its icon
+     * repeatedly) must be closed again too. Events of one burst are merged ([ACT_GAP_MS]), and a
+     * look at the front window is scheduled for after it, so nothing slips through the gap.
+     */
     private fun block(hit: BlockHit, globalAction: Int, alsoHome: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (debounced("${hit.kind}:${hit.target}", now)) return
-        applicationContext.container.engine.record(hit, now)
+        val key = "${hit.kind}:${hit.target}"
+        if (!debounced(key, now)) applicationContext.container.engine.record(hit, now)
+        if (key == lastActKey && now - lastActAt < ACT_GAP_MS) {
+            scheduleContentCheck(frontPkg.orEmpty(), ACT_GAP_MS - (now - lastActAt) + 50)
+            return
+        }
+        lastActKey = key
+        lastActAt = now
         performGlobalAction(globalAction)
         if (alsoHome) handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 150)
         startActivity(BlockOverlayActivity.intent(this, hit))
@@ -922,7 +998,9 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val PRE_COVER_MS = 1_200L
         private const val SYSTEM_UI = "com.android.systemui"
         private const val OTHER_WINDOWS_MS = 1_000L
-        private const val QUOTA_WATCH_MS = 20_000L
+        private const val QUOTA_WATCH_MS = 15_000L
+        private const val LOW_TIME_MIN = 5
+        private const val ACT_GAP_MS = 400L
         private const val PERM_CHECK_MS = 5_000L
         private const val PERM_REOPEN_MS = 20_000L
         private const val TAMPER_ROUND_WINDOW_MS = 4_000L

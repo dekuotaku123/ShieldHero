@@ -88,7 +88,7 @@ object Routes {
     const val FOCUS = "focus"
     const val INSIGHTS = "insights"
     const val SETTINGS = "settings"
-    const val APP_PICKER = "apps/{profileId}"
+    const val APP_PICKER = "apps/{profileId}?limits={limits}"
     const val PROFILE = "profile/{profileId}"
     const val PERMISSIONS = "permissions"
 
@@ -103,7 +103,8 @@ object Routes {
     /** Every destination in the graph (used by tests to prove there is no paywall route). */
     val all = listOf("$BLOCKLIST?profile={profile}", SHIELD, FOCUS, INSIGHTS, SETTINGS, APP_PICKER, PROFILE, PERMISSIONS)
 
-    fun appPicker(profileId: Long) = "apps/$profileId"
+    /** [limits]: pick apps for the Scroll limit tab (daily time allowance) instead of the blocklist. */
+    fun appPicker(profileId: Long, limits: Boolean = false) = "apps/$profileId?limits=$limits"
     fun profile(profileId: Long) = "profile/$profileId"
     fun blocklist(profileId: Long) = "$BLOCKLIST?profile=$profileId"
 }
@@ -222,14 +223,24 @@ fun MainScaffold(snackbar: SnackbarHostState, nav: NavHostController = rememberN
                 ) { entry ->
                     BlocklistScreen(
                         initialProfileId = entry.arguments?.getLong("profile") ?: 0L,
-                        onPickApps = { nav.navigate(Routes.appPicker(it)) },
+                        onPickApps = { id, limits -> nav.navigate(Routes.appPicker(id, limits)) },
                     )
                 }
                 composable(Routes.FOCUS) { FocusScreen(onEditProfile = { nav.navigate(Routes.profile(it)) }) }
                 composable(Routes.INSIGHTS) { InsightsScreen() }
                 composable(Routes.SETTINGS) { SettingsScreen(onOpenPermissions = { nav.navigate(Routes.PERMISSIONS) }) }
-                composable(Routes.APP_PICKER, arguments = listOf(navArgument("profileId") { type = NavType.LongType })) { entry ->
-                    AppPickerScreen(profileId = entry.arguments?.getLong("profileId") ?: 0L, onBack = { nav.popBackStack() })
+                composable(
+                    Routes.APP_PICKER,
+                    arguments = listOf(
+                        navArgument("profileId") { type = NavType.LongType },
+                        navArgument("limits") { type = NavType.BoolType; defaultValue = false },
+                    ),
+                ) { entry ->
+                    AppPickerScreen(
+                        profileId = entry.arguments?.getLong("profileId") ?: 0L,
+                        limits = entry.arguments?.getBoolean("limits") ?: false,
+                        onBack = { nav.popBackStack() },
+                    )
                 }
                 composable(Routes.PROFILE, arguments = listOf(navArgument("profileId") { type = NavType.LongType })) { entry ->
                     ProfileEditorScreen(

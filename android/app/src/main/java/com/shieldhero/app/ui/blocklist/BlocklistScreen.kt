@@ -94,11 +94,12 @@ import com.shieldhero.app.ui.navigation.LocalContainer
 import com.shieldhero.app.ui.navigation.LocalSnackbar
 import kotlinx.coroutines.launch
 
-enum class BlockTab(val label: String) { APPS("Apps"), WEBSITES("Websites"), KEYWORDS("Keywords"), FEEDS("Feeds") }
+/** [LIMITS] ("Scroll limit"): apps usable for a set time each day; [APPS] holds apps that are always blocked. */
+enum class BlockTab(val label: String) { APPS("Apps"), LIMITS("Scroll limit"), WEBSITES("Websites"), KEYWORDS("Keywords"), FEEDS("Feeds") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
+fun BlocklistScreen(initialProfileId: Long, onPickApps: (profileId: Long, limits: Boolean) -> Unit) {
     val c = LocalContainer.current
     val vm: BlocklistViewModel = viewModel(key = "blocklist") { BlocklistViewModel(c, initialProfileId) }
     LaunchedEffect(initialProfileId) { vm.profileId.value = initialProfileId }
@@ -137,7 +138,8 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     }
 
     fun countFor(t: BlockTab) = when (t) {
-        BlockTab.APPS -> inProfile.count { it.type == RuleType.APP }
+        BlockTab.APPS -> inProfile.count { it.type == RuleType.APP && it.quotaMinutes == 0 }
+        BlockTab.LIMITS -> inProfile.count { it.type == RuleType.APP && it.quotaMinutes > 0 }
         BlockTab.WEBSITES -> inProfile.count { it.type == RuleType.DOMAIN }
         BlockTab.KEYWORDS -> inProfile.count { it.type == RuleType.KEYWORD }
         BlockTab.FEEDS -> settings?.enabledFeeds?.size ?: 0
@@ -156,7 +158,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
             horizontalArrangement = if (wide) Arrangement.Center else Arrangement.Start,
         ) {
             Surface(
-                onClick = { if (tab == BlockTab.APPS) onPickApps(profileId) else showAdd = true },
+                onClick = { if (tab == BlockTab.APPS || tab == BlockTab.LIMITS) onPickApps(profileId, tab == BlockTab.LIMITS) else showAdd = true },
                 shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface,
                 modifier = Modifier.testTag("add_fab"),
             ) {
@@ -166,7 +168,7 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        if (tab == BlockTab.APPS) "Choose apps" else "Add new rule",
+                        if (tab == BlockTab.APPS || tab == BlockTab.LIMITS) "Choose apps" else "Add new rule",
                         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inverseOnSurface,
                     )
                 }
@@ -242,7 +244,25 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
             }
             when (tab) {
                 BlockTab.APPS -> {
-                    appsSection(inProfile.filter { it.type == RuleType.APP && matches(it) }, c.installedApps, usedToday, ::toggleRule, ::deleteRule) { quotaRule = it }
+                    appsSection(
+                        inProfile.filter { it.type == RuleType.APP && it.quotaMinutes == 0 && matches(it) }, limits = false,
+                        c.installedApps, usedToday, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it }, onBlockFully = {},
+                    )
+                }
+                BlockTab.LIMITS -> {
+                    item {
+                        Text(
+                            "These apps open normally until today's time is used up, then they are blocked until midnight. " +
+                                "Lowering a limit or blocking an app fully works at once; raising a limit or removing an app needs an unlock.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp).testTag("limits_hint"),
+                        )
+                    }
+                    appsSection(
+                        inProfile.filter { it.type == RuleType.APP && it.quotaMinutes > 0 && matches(it) }, limits = true,
+                        c.installedApps, usedToday, ::toggleRule, ::deleteRule, onQuota = { quotaRule = it },
+                        onBlockFully = { vm.setQuota(it, 0) }, // stronger, so never gated
+                    )
                 }
                 BlockTab.WEBSITES -> {
                     item { BlockAllowSwitch(showAllowlist, "filter_blocked", "filter_allow") { showAllowlist = it } }
@@ -342,24 +362,32 @@ fun BlocklistScreen(initialProfileId: Long, onPickApps: (Long) -> Unit) {
     }
 
     quotaRule?.let { rule ->
-        QuotaDialog(rule, onDismiss = { quotaRule = null }) { minutes ->
+        val name = rule.label ?: rule.value
+        LimitDialog(name, rule.quotaMinutes, moving = rule.quotaMinutes == 0, onDismiss = { quotaRule = null }) { minutes ->
             quotaRule = null
-            val weaker = rule.quotaMinutes == 0 && minutes > 0 || minutes > rule.quotaMinutes && rule.quotaMinutes > 0
-            if (weaker) gate.protect("Raise the limit for ${rule.label ?: rule.value}") { vm.setQuota(rule, minutes) } else vm.setQuota(rule, minutes)
+            // Any time at all for an always-blocked app, or more time for a limited one, weakens protection.
+            val weaker = rule.quotaMinutes == 0 || minutes > rule.quotaMinutes
+            val label = if (rule.quotaMinutes == 0) "Move $name to Scroll limit" else "Raise the limit for $name"
+            if (weaker) gate.protect(label) { vm.setQuota(rule, minutes) } else vm.setQuota(rule, minutes)
         }
     }
 }
 
 private fun LazyListScope.appsSection(
     rules: List<RuleEntity>,
+    limits: Boolean,
     repo: com.shieldhero.app.services.InstalledAppsRepository,
     usedToday: Map<String, Int>,
     onToggle: (RuleEntity, Boolean) -> Unit,
     onDelete: (RuleEntity) -> Unit,
     onQuota: (RuleEntity) -> Unit,
+    onBlockFully: (RuleEntity) -> Unit,
 ) {
     if (rules.isEmpty()) {
-        item { EmptyState(Icons.Rounded.Apps, "No blocked apps", "Tap \"Choose apps\" to block apps or give them a daily time limit.") }
+        item {
+            if (limits) EmptyState(Icons.Rounded.Timer, "No scroll limits", "Tap \"Choose apps\" to give an app like Instagram a daily time allowance.")
+            else EmptyState(Icons.Rounded.Apps, "No blocked apps", "Tap \"Choose apps\" to block apps. For a daily time allowance, use the Scroll limit tab.")
+        }
         return
     }
     itemsIndexed(rules, key = { _, r -> r.id }) { i, r ->
@@ -380,9 +408,9 @@ private fun LazyListScope.appsSection(
                     Text(
                         if (r.quotaMinutes > 0) {
                             val used = usedToday[r.value]
-                            if (used == null) "${r.quotaMinutes} min / day"
-                            else if (used >= r.quotaMinutes) "Limit reached: ${r.quotaMinutes} min used today · resets at midnight"
-                            else "$used of ${r.quotaMinutes} min used today · resets at midnight"
+                            if (used == null) "${minutesLabel(r.quotaMinutes)} a day"
+                            else if (used >= r.quotaMinutes) "Time's up: ${minutesLabel(r.quotaMinutes)} used today · resets at midnight"
+                            else "$used of ${minutesLabel(r.quotaMinutes)} used today · resets at midnight"
                         } else "Always blocked",
                         style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink,
                     )
@@ -392,14 +420,19 @@ private fun LazyListScope.appsSection(
                     AppIcon(r.value, repo, size = 32.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        if (r.enabled) "Blocking" else "Paused", style = MaterialTheme.typography.labelLarge,
-                        color = TaskCards.Ink, modifier = Modifier.weight(1f),
+                        when {
+                            !r.enabled -> "Paused"
+                            limits -> "Limited"
+                            else -> "Blocking"
+                        },
+                        style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink, modifier = Modifier.weight(1f),
                     )
-                    Surface(onClick = { onQuota(r) }, shape = CircleShape, color = TaskCards.at(i).copy(alpha = 0.55f)) {
-                        Text(
-                            if (r.quotaMinutes > 0) "Limit" else "Set limit", style = MaterialTheme.typography.labelMedium, color = TaskCards.Ink,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+                    if (limits) {
+                        CardPill("Block fully", TaskCards.at(i), Modifier.testTag("rule_block_fully_${r.value}")) { onBlockFully(r) }
+                        Spacer(Modifier.width(6.dp))
+                        CardPill("Change", TaskCards.at(i), Modifier.testTag("rule_limit_${r.value}")) { onQuota(r) }
+                    } else {
+                        CardPill("Give time", TaskCards.at(i), Modifier.testTag("rule_limit_${r.value}")) { onQuota(r) }
                     }
                     Spacer(Modifier.width(6.dp))
                     InkSwitch(r.enabled, { onToggle(r, it) }, Modifier.testTag("rule_toggle_${r.value}"))
@@ -407,6 +440,19 @@ private fun LazyListScope.appsSection(
             }
         }
     }
+}
+
+@Composable
+private fun CardPill(text: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = CircleShape, color = color.copy(alpha = 0.55f), modifier = modifier) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = TaskCards.Ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+internal fun minutesLabel(minutes: Int): String = when {
+    minutes % 60 == 0 -> if (minutes == 60) "1 hour" else "${minutes / 60} hours"
+    minutes > 60 -> "${minutes / 60} h ${minutes % 60} min"
+    else -> "$minutes min"
 }
 
 private fun LazyListScope.ruleList(
@@ -569,7 +615,7 @@ private fun AddRuleSheet(
             AnimatedContent(tab, label = "sheet") { t ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (t) {
-                        BlockTab.WEBSITES, BlockTab.APPS -> {
+                        BlockTab.WEBSITES, BlockTab.APPS, BlockTab.LIMITS -> {
                             Text("Add websites", style = MaterialTheme.typography.titleLarge)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(!allow, { allow = false }, { Text("Block") })
@@ -613,7 +659,7 @@ private fun AddRuleSheet(
             Button(
                 onClick = {
                     when (tab) {
-                        BlockTab.WEBSITES, BlockTab.APPS -> onAddDomains(text, allow)
+                        BlockTab.WEBSITES, BlockTab.APPS, BlockTab.LIMITS -> onAddDomains(text, allow)
                         BlockTab.KEYWORDS -> scope.launch { error = if (allow) onAllowKeywords(text) else onAddKeyword(text, mode) }
                         BlockTab.FEEDS -> scope.launch { error = onAddFeed(text, text2) }
                     }
@@ -624,20 +670,36 @@ private fun AddRuleSheet(
     }
 }
 
+/**
+ * Daily time allowance for an app (Scroll limit). [current] 0 = the app is on the blocklist now
+ * ([moving]: it is being given time for the first time).
+ */
 @Composable
-private fun QuotaDialog(rule: RuleEntity, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
-    var minutes by remember { mutableFloatStateOf(rule.quotaMinutes.toFloat()) }
+internal fun LimitDialog(appName: String, current: Int, moving: Boolean, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var minutes by remember { mutableFloatStateOf((if (current > 0) current else 30).toFloat()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Daily limit for ${rule.label ?: rule.value}") },
+        title = { Text(if (moving) "Scroll limit for $appName" else "Daily limit for $appName") },
         text = {
-            Column {
-                Text(if (minutes < 1f) "Always blocked" else "${minutes.toInt()} minutes per day", style = MaterialTheme.typography.titleMedium)
-                Slider(value = minutes, onValueChange = { minutes = (it / 5).toInt() * 5f }, valueRange = 0f..240f)
-                Text("Usage access is needed for limits.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${minutesLabel(minutes.toInt())} a day", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("limit_value"))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf(15, 30, 45, 60, 90, 120)) { m ->
+                        FilterChip(minutes.toInt() == m, { minutes = m.toFloat() }, { Text(minutesLabel(m)) }, modifier = Modifier.testTag("limit_chip_$m"))
+                    }
+                }
+                Slider(value = minutes, onValueChange = { minutes = ((it / 5).toInt() * 5).coerceAtLeast(5).toFloat() }, valueRange = 5f..240f)
+                Text(
+                    buildString {
+                        append("Once the time is used up, the app is blocked until midnight. ")
+                        if (moving) append("It leaves the blocklist and moves to the Scroll limit tab. ")
+                        append("Usage access is needed.")
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
-        confirmButton = { Button(onClick = { onSave(minutes.toInt()) }) { Text("Save") } },
+        confirmButton = { Button(onClick = { onSave(minutes.toInt()) }, modifier = Modifier.testTag("limit_save")) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

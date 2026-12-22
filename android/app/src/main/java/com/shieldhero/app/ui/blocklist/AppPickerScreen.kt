@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,7 +49,7 @@ import com.shieldhero.app.ui.navigation.LocalContainer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppPickerScreen(profileId: Long, onBack: () -> Unit) {
+fun AppPickerScreen(profileId: Long, limits: Boolean = false, onBack: () -> Unit) {
     val c = LocalContainer.current
     val vm: BlocklistViewModel = viewModel(key = "picker_$profileId") { BlocklistViewModel(c, profileId) }
     val apps by vm.apps.collectAsStateWithLifecycle()
@@ -58,7 +59,11 @@ fun AppPickerScreen(profileId: Long, onBack: () -> Unit) {
     var category by rememberSaveable { mutableStateOf(AppCategory.ALL) }
     LaunchedEffect(Unit) { vm.loadApps() }
 
-    val blocked = rules.filter { it.type == RuleType.APP && it.profileId == profileId }.map { it.value }.toSet()
+    // Package -> daily limit in minutes (0 = always blocked) for this profile.
+    val listed = rules.filter { it.type == RuleType.APP && it.profileId == profileId }.associate { it.value to it.quotaMinutes }
+    val blocked = listed.filterValues { it == 0 }.keys
+    val limited = listed.filterValues { it > 0 }.keys
+    var limitFor by remember { mutableStateOf<com.shieldhero.app.services.InstalledApp?>(null) }
     val shown = apps.filter {
         (category == AppCategory.ALL || it.category == category) &&
             (query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true))
@@ -67,7 +72,7 @@ fun AppPickerScreen(profileId: Long, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Choose apps · ${blocked.size} blocked") },
+                title = { Text(if (limits) "Scroll limit · ${limited.size} apps" else "Choose apps · ${blocked.size} blocked") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                 actions = { IconButton(onClick = { vm.loadApps(refresh = true) }) { Icon(Icons.Rounded.Refresh, "Refresh") } },
             )
@@ -89,24 +94,50 @@ fun AppPickerScreen(profileId: Long, onBack: () -> Unit) {
             } else {
                 LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                     items(shown, key = { it.packageName }) { app ->
-                        val isBlocked = app.packageName in blocked
+                        val quota = listed[app.packageName]
+                        val checked = if (limits) quota != null && quota > 0 else quota == 0
                         Row(
                             Modifier.fillMaxWidth().clickable {
-                                if (isBlocked) gate.protect("Unblock ${app.label}") { vm.unblockApp(app.packageName) } else vm.blockApp(app)
-                            }.padding(horizontal = 16.dp, vertical = 8.dp),
+                                when {
+                                    // Scroll limit picker: new app or one from the blocklist -> choose its daily time.
+                                    limits && !checked -> limitFor = app
+                                    limits -> gate.protect("Remove the limit for ${app.label}") { vm.unblockApp(app.packageName) }
+                                    // Blocklist picker: an app with a scroll limit moves to the blocklist (stronger, no unlock).
+                                    quota != null && quota > 0 -> vm.setQuotaFor(app.packageName, 0)
+                                    checked -> gate.protect("Unblock ${app.label}") { vm.unblockApp(app.packageName) }
+                                    else -> vm.blockApp(app)
+                                }
+                            }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("pick_${app.packageName}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             AppIcon(app.packageName, c.installedApps)
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(app.label, style = MaterialTheme.typography.bodyLarge)
-                                Text(app.category.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    when {
+                                        quota == null -> app.category.label
+                                        quota == 0 -> if (limits) "On the blocklist · tap to give it daily time" else "Always blocked"
+                                        else -> if (limits) "${minutesLabel(quota)} a day" else "Scroll limit ${minutesLabel(quota)} a day · tap to block fully"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            Checkbox(checked = isBlocked, onCheckedChange = null)
+                            Checkbox(checked = checked, onCheckedChange = null)
                         }
                     }
                 }
             }
+        }
+    }
+
+    limitFor?.let { app ->
+        val current = listed[app.packageName]
+        LimitDialog(app.label, current ?: 0, moving = current == 0, onDismiss = { limitFor = null }) { minutes ->
+            limitFor = null
+            // Giving a blocklisted app any time weakens protection, so it needs an unlock; a new app doesn't.
+            if (current == 0) gate.protect("Move ${app.label} to Scroll limit") { vm.setQuotaFor(app.packageName, minutes) }
+            else vm.limitApp(app, minutes)
         }
     }
 }

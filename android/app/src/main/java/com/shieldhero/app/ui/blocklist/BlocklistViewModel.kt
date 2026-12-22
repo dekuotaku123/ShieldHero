@@ -112,6 +112,19 @@ class BlocklistViewModel(private val c: AppContainer, initialProfile: Long) : Vi
         c.db.ruleDao().insert(RuleEntity(type = RuleType.APP, value = app.packageName, profileId = profileId.value, label = app.label))
     }
 
+    /** Adds [app] to the Scroll limit tab: usable for [minutes] a day, then blocked until midnight. */
+    fun limitApp(app: InstalledApp, minutes: Int) = viewModelScope.launch {
+        c.db.ruleDao().insert(
+            RuleEntity(type = RuleType.APP, value = app.packageName, profileId = profileId.value, label = app.label, quotaMinutes = minutes.coerceIn(1, 1440)),
+        )
+    }
+
+    /** Sets the daily limit of an app already listed in this profile (0 = always blocked). */
+    fun setQuotaFor(packageName: String, minutes: Int) = viewModelScope.launch {
+        rules.value.firstOrNull { it.type == RuleType.APP && it.value == packageName && it.profileId == profileId.value }
+            ?.let { c.db.ruleDao().setQuota(it.id, minutes.coerceIn(0, 1440)) }
+    }
+
     fun unblockApp(packageName: String) = viewModelScope.launch {
         c.db.ruleDao().deleteMatching(RuleType.APP, packageName, profileId.value)
     }

@@ -164,7 +164,7 @@ private fun BlockScreen(
         Spacer(Modifier.height(24.dp))
         Text(
             when (kind) {
-                BlockKind.APP -> "$target is blocked"
+                BlockKind.APP -> if (detail.startsWith("Daily limit")) "Time's up for $target today" else "$target is blocked"
                 BlockKind.DOMAIN, BlockKind.DNS -> "$target is blocked"
                 BlockKind.CONTENT -> "$target looks explicit"
                 BlockKind.KEYWORD -> "Blocked keyword: \"$target\""
