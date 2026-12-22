@@ -1,17 +1,164 @@
+<div align="center">
+
+<img src="docs/images/logo.png" width="128" alt="ShieldHero logo">
+
 # ShieldHero
 
-A free, open blocker for porn and distractions, with no ads, accounts or tracking.
+### 🛡️ A free, open blocker for porn and distractions, on your phone *and* your computer
 
-| Folder | What it is | Status |
+**No ads · No accounts · No tracking · Every feature free**
+
+<p>
+<img alt="Android" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white">
+<img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white">
+<img alt="Linux" src="https://img.shields.io/badge/Linux-systemd-FCC624?style=for-the-badge&logo=linux&logoColor=black">
+</p>
+<p>
+<a href="../../releases"><img alt="Latest Android release" src="https://img.shields.io/github/v/release/dekuotaku123/ShieldHero?filter=v*&label=android%20release&style=flat-square&color=9B87F5"></a>
+<img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
+<img alt="C#" src="https://img.shields.io/badge/C%23-.NET%20Framework-512BD4?style=flat-square&logo=dotnet&logoColor=white">
+<img alt="Python" src="https://img.shields.io/badge/Python-stdlib%20only-3776AB?style=flat-square&logo=python&logoColor=white">
+<img alt="Privacy" src="https://img.shields.io/badge/data%20sent%20anywhere-none-FF6B6B?style=flat-square">
+</p>
+
+<a href="../../releases"><img alt="Download for Android" src="https://img.shields.io/badge/⬇%20Download-Android%20APK-3DDC84?style=for-the-badge"></a>
+<a href="../../releases?q=pc-v"><img alt="Download for Windows" src="https://img.shields.io/badge/⬇%20Download-Windows-0078D4?style=for-the-badge"></a>
+<a href="linux/"><img alt="Install on Linux" src="https://img.shields.io/badge/🐧%20Install-Linux-FCC624?style=for-the-badge"></a>
+
+</div>
+
+---
+
+## 📸 Screenshots
+
+<div align="center">
+
+| 🪟 Windows dashboard | 🐧 Linux dashboard |
+|:---:|:---:|
+| <img src="docs/images/windows-dashboard.png" width="420" alt="ShieldHero PC dashboard"> | <img src="docs/images/linux-dashboard.png" width="420" alt="ShieldHero Linux control page"> |
+
+| 🚫 What a blocked page looks like |
+|:---:|
+| <img src="docs/images/block-page.png" width="560" alt="ShieldHero block page: Access Denied"> |
+
+</div>
+
+<sub>Desktop screenshots use sample data.</sub>
+
+---
+
+## 🎯 Pick your platform
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 📱 Android
+**Status:** ✅ Released
+
+- 🌐 Website, keyword and app blocking
+- 🔍 Reads page text to catch unknown adult sites
+- 🔒 SafeSearch always on
+- 🎬 Blocks Shorts, Reels and other short-video feeds
+- ⏱️ Focus sessions, schedules and daily app limits
+- 🤝 Accountability partners and Strict Mode
+- 🔄 **Updates itself** from GitHub Releases
+
+👉 [Android guide](android/README.md)
+
+</td>
+<td width="33%" valign="top">
+
+### 🪟 Windows
+**Status:** 🧪 Early releases
+
+- 🔐 Every network adapter locked to family DNS
+- 🧱 Firewall rules stop DNS workarounds
+- 📄 Hosts-file blocklist with ~920 sites
+- 🧭 Browser policies: no incognito, SafeSearch
+- 🧩 Blocker extension for Brave, Chrome and Edge
+- 📦 One-click Setup installer
+- 🚪 Closes unapproved browsers
+
+👉 [Windows guide](pc/README.md)
+
+</td>
+<td width="33%" valign="top">
+
+### 🐧 Linux
+**Status:** 🧪 In testing
+
+- 🔐 nftables sends all DNS through ShieldHero
+- 🧹 Local DNS filter blocks whole sites *and* subdomains
+- 🧩 Extension force-installed in Chrome, Brave, Edge
+- 📦 apt and pacman refuse unapproved browsers
+- 🚪 Other browsers are closed or uninstalled
+- 🛡️ systemd lock that survives reboots
+
+👉 [Linux guide](linux/README.md)
+
+</td>
+</tr>
+</table>
+
+---
+
+## 🧠 How it works
+
+```mermaid
+flowchart LR
+    U([🙋 You open a site]) --> B{🧩 Browser<br/>extension}
+    B -- keyword or<br/>your blocklist --> X[🚫 Access Denied]
+    B -- looks fine --> D{🔐 Locked DNS<br/>+ local filter}
+    D -- adult site or<br/>subdomain --> X
+    D -- clean --> C{☁️ Cloudflare<br/>Family 1.1.1.3}
+    C -- adult --> X
+    C -- clean --> OK([✅ Page loads])
+
+    classDef you fill:#9B87F5,stroke:#111,color:#fff,font-weight:bold
+    classDef check fill:#FFD93D,stroke:#111,color:#111
+    classDef block fill:#FF6B6B,stroke:#111,color:#fff,font-weight:bold
+    classDef ok fill:#4ECDC4,stroke:#111,color:#111,font-weight:bold
+    class U you
+    class B,D,C check
+    class X block
+    class OK ok
+```
+
+Each layer catches what the one before it misses. Removing any of them on impulse is made slow on purpose.
+
+---
+
+## 🛡️ Hard to switch off on impulse
+
+| | Protection | What it does |
+|:---:|---|---|
+| ⌨️ | **Typed challenge** | Pausing, turning off or loosening a rule means typing 5–10 lines by hand. No pasting. |
+| 🔒 | **Strict Mode** *(Android)* | Cooldowns, timed commitments or a partner's code before anything gets weaker. |
+| 🕵️ | **Tamper guard** | Screens that would stop, uninstall or clear ShieldHero are covered and closed. |
+| 🔁 | **Self-repair** | DNS, hosts file, policies and services are put back within seconds if changed. |
+| 🚪 | **Browser control** | Incognito is off, and a browser without the ShieldHero extension is closed. |
+| 📦 | **Install blocking** *(Linux)* | Opera, Tor Browser, VPN apps and other workarounds can't be installed. |
+
+> [!NOTE]
+> Someone with full admin rights who is determined enough can always remove software from their own device. ShieldHero's goal is to make that **slow and deliberate**, so a moment of temptation passes before it works.
+
+---
+
+## 🛠️ Build it yourself
+
+| Platform | Command | Needs |
 |---|---|---|
-| [`android/`](android/) | ShieldHero for Android: app, website and keyword blocking, page scanning, SafeSearch, Strict Mode, focus sessions, partners | Released, see [Releases](../../releases) for the APK |
-| [`pc/`](pc/) | ShieldHero PC for Windows 10/11: locked family DNS, firewall rules against DNS bypass, hosts-file blocklist, browser policies (Brave, Chrome, Edge, Firefox), closes other browsers, typed-challenge unlock | In testing, not released yet |
-| [`linux/`](linux/) | ShieldHero Linux: nftables DNS lock to family DNS, hosts-file blocklist and SafeSearch, browser policies, closes other browsers, systemd lock with typed-challenge unlock | In testing, not released yet |
+| 📱 Android | `cd android` then `gradlew assembleRelease` | Android Studio / JDK 17 |
+| 🪟 Windows | `powershell -ExecutionPolicy Bypass -File pc\build.ps1` | Nothing extra: uses the C# compiler built into Windows |
+| 🐧 Linux | `sudo linux/install.sh` | Python 3, nftables, openssl |
 
-All three share the same built-in adult site list (`android/.../domain/BuiltInLists.kt`; `pc/tools/gen_domains.py` exports it for Windows and Linux).
+All three share the same built-in adult site list (`android/.../domain/BuiltInLists.kt`, exported by `pc/tools/gen_domains.py`).
 
-## Build
+<div align="center">
 
-- **Android:** open `android/` in Android Studio, or `cd android` then `gradlew assembleRelease`. See [android/README.md](android/README.md).
-- **PC:** `powershell -ExecutionPolicy Bypass -File pc\build.ps1` (uses the C# compiler built into Windows). See [pc/README.md](pc/README.md).
-- **Linux:** no build step: `sudo linux/install.sh`. See [linux/README.md](linux/README.md).
+---
+
+Made with 💜 to help people take back their time and attention.
+
+</div>
