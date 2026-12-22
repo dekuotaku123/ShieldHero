@@ -21,6 +21,7 @@ ROOT = os.path.dirname(HERE)
 EXT = os.path.join(ROOT, "extension")
 sys.path.insert(0, os.path.join(ROOT, "shieldhero"))
 import crx  # noqa: E402
+MANIFEST_VERSION = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension", "manifest.json"), encoding="utf-8"))["version"]
 
 OPENSSL = shutil.which("openssl")
 NODE = shutil.which("node")
@@ -71,7 +72,7 @@ class ExtensionSourceTest(unittest.TestCase):
         m = self.m
         self.assertEqual(m["manifest_version"], 3)
         self.assertEqual(m["name"], "ShieldHero")
-        self.assertEqual(m["version"], "1.0.0")
+        self.assertEqual(m["version"], MANIFEST_VERSION)
         self.assertEqual(m["incognito"], "not_allowed")
         self.assertEqual(m["browser_specific_settings"]["gecko"]["id"], "shieldhero@shieldhero.app")
         for p in ("storage", "alarms", "declarativeNetRequest", "tabs", "webNavigation"):
@@ -185,11 +186,11 @@ class KeywordDataTest(unittest.TestCase):
 
 class PackerNoOpensslTest(unittest.TestCase):
     def test_update_manifest(self):
-        xml = crx.update_manifest("abcdefghijklmnopabcdefghijklmnop", "1.0.0",
+        xml = crx.update_manifest("abcdefghijklmnopabcdefghijklmnop", MANIFEST_VERSION,
                                   "http://127.0.0.1:47613/ext/shieldhero.crx?a=1&b=2")
         self.assertIn("http://www.google.com/update2/response", xml)
         self.assertIn('appid="abcdefghijklmnopabcdefghijklmnop"', xml)
-        self.assertIn('version="1.0.0"', xml)
+        self.assertIn('version="%s"' % MANIFEST_VERSION, xml)
         self.assertIn('codebase="http://127.0.0.1:47613/ext/shieldhero.crx?a=1&amp;b=2"', xml)
         from xml.dom import minidom
         doc = minidom.parseString(xml.encode("utf-8"))   # well formed
@@ -253,7 +254,7 @@ class PackerTest(unittest.TestCase):
     def test_magic_and_version(self):
         self.assertEqual(self.data[:4], b"Cr24")
         self.assertEqual(struct.unpack("<I", self.data[4:8])[0], 3)
-        self.assertEqual(self.version, "1.0.0")
+        self.assertEqual(self.version, MANIFEST_VERSION)
 
     def test_header_and_id(self):
         self.assertEqual(len(self.header[2]), 1)
@@ -293,7 +294,7 @@ class PackerTest(unittest.TestCase):
         self.assertIn("manifest.json", names)
         self.assertIn("background.js", names)
         self.assertEqual(names, sorted(names))
-        self.assertEqual(json.loads(z.read("manifest.json"))["version"], "1.0.0")
+        self.assertEqual(json.loads(z.read("manifest.json"))["version"], MANIFEST_VERSION)
         self.assertIsNone(z.testzip())
 
     def test_deterministic_archive(self):

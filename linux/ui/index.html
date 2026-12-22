@@ -113,6 +113,13 @@
   <div class="add"><input id="newSite" placeholder="Add a website, e.g. example.com"><button class="b-ink" id="addBtn">＋ Add</button></div>
   <div class="sites" id="sites"></div>
 
+  <h2>Shared lists</h2>
+  <div class="card">
+    <div class="toggle"><div><b>Blocklist and whitelist on GitHub</b><div class="sub" id="listsSub">The same lists ShieldHero follows on PC, Android and Linux. Checked every 3 hours.</div></div><button class="b-ink" id="listCheckBtn">Check now</button></div>
+    <div class="toggle"><div><b><span id="listsBlocked">–</span> extra sites blocked</b><div class="sub">From the shared blocklist, on top of your own sites. Removed lines are unblocked at the next check.</div></div></div>
+    <div class="toggle"><div><b><span id="listsAllowed">–</span> pages whitelisted</b><div class="sub" id="listsWaiting">Only their names are exempt from word rules. Adult sites can never be whitelisted.</div></div></div>
+  </div>
+
   <h2>Recent activity</h2>
   <div class="card"><div class="events" id="events"></div></div>
 </div>
@@ -189,10 +196,25 @@ function render(s) {
     row.appendChild(btn('🗑', 'round', () => challenge('Remove ' + d, 'remove', { domain: d })));
     $('sites').appendChild(row);
   });
+  const L = s.lists;
+  if (L) {
+    $('listsBlocked').textContent = L.blocked;
+    $('listsAllowed').textContent = L.allowed;
+    const when = L.lastSuccess ? new Date(L.lastSuccess).toLocaleString() : 'not yet';
+    $('listsSub').textContent = 'Last checked: ' + when + (L.error ? ' · last try failed, retrying in 15 min' : '') + ' · ' + L.repo;
+    const hours = Math.ceil((L.nextActiveInMs || 0) / 3600000);
+    $('listsWaiting').textContent = (L.waiting ? L.waiting + ' new ' + (L.waiting === 1 ? 'entry is' : 'entries are') + ' waiting out the 24-hour delay' + (hours ? ' (next in about ' + hours + ' h)' : '') + '. ' : '') +
+      'Only their names are exempt from word rules. Adult sites can never be whitelisted.';
+  }
   $('events').textContent = s.events.join('\n');
 }
 
 function btn(label, cls, onClick) { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = onClick; return b; }
+
+$('listCheckBtn').onclick = async () => {
+  try { await act('listcheck', {}); $('listsSub').textContent = 'Checking GitHub...'; setTimeout(refresh, 4000); }
+  catch (e) { $('listsSub').textContent = e.message; }
+};
 
 async function refresh() { try { render(await api('/api/status')); } catch (e) { $('heroTitle').textContent = 'Service not reachable'; } }
 

@@ -30,7 +30,7 @@ mkdir -p "$DEST/shieldhero" "$DEST/ui" "$DEST/data" /var/lib/shieldhero
 cp "$SRC"/shieldhero/*.py "$DEST/shieldhero/"
 cp -r "$SRC/extension" "$DEST/extension"
 cp "$SRC/ui/index.html" "$SRC/ui/icon.svg" "$DEST/ui/"
-cp "$SRC/data/adult-domains.txt" "$SRC/data/adult-keywords.txt" "$DEST/data/"
+cp "$SRC/data/adult-domains.txt" "$SRC/data/adult-keywords.txt" "$SRC/data/whitelist-builtin.txt" "$DEST/data/"
 cp "$SRC/uninstall.sh" "$DEST/"
 chmod 755 "$DEST/shieldhero/shieldhero.py" "$DEST/uninstall.sh"
 chmod 755 /var/lib/shieldhero

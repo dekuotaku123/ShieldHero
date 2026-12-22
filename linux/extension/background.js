@@ -15,6 +15,7 @@ const BLOCKED_PAGE = api.runtime.getURL("blocked.html");
 const DOMAINS_PER_RULE = 1000;
 const MAX_REGEX_CHUNKS = 400;   // 2 rules per chunk; Chromium allows 1000 regex rules
 const KEYWORD_RULE_BASE = 100000;
+const ALLOW_RULE_BASE = 50000;
 
 // URL keyword boundaries. A keyword must not touch a letter or digit on either side; a
 // percent-escape such as "%20" also counts as a separator. Inside a phrase any run of separators
@@ -23,7 +24,7 @@ const RE_LEFT = "(?:[^a-z0-9]|%[0-9a-f]{2})";
 const RE_RIGHT = "(?:[^a-z0-9]|$)";
 const RE_GAP = "(?:[^a-z0-9]|%[0-9a-f]{2})+";
 
-let config = { active: false, custom: [], keywords: [], scanPages: false };
+let config = { active: false, custom: [], keywords: [], scanPages: false, allowPaths: [] };
 let matcher = null;          // { domains: [...], keywordRe: RegExp|null } used by the JS fallback
 let appliedKey = null;       // JSON of the config the current rules were built from
 let applying = Promise.resolve();
@@ -57,6 +58,41 @@ function normalizeKeyword(k) {
   return s.length >= 2 ? s : null;
 }
 
+// Shared whitelist entry "host/path" (e.g. "reddit.com/r/earthporn"), already normalised by the service.
+function normalizeAllowPath(a) {
+  if (typeof a !== "string") return null;
+  const s = a.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+  const host = s.split("/")[0];
+  if (!/^([a-z0-9-]+\.)+[a-z0-9-]{2,}$/.test(host) || s.includes("*") || s.includes("..")) return null;
+  return s;
+}
+
+const ALLOW_SUBDOMAINS = ["www.", "old.", "new.", "np.", "m."];
+
+/**
+ * "Name only" whitelist: true if the page is on a whitelisted host/path (www./old./new./np./m. and every
+ * path under it). Such a page skips the word rules only; blocked sites stay blocked.
+ */
+function isAllowedPath(url) {
+  if (!config.allowPaths.length) return false;
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  let host = u.hostname.toLowerCase().replace(/\.$/, "");
+  for (const sub of ALLOW_SUBDOMAINS) if (host.startsWith(sub)) { host = host.slice(sub.length); break; }
+  let path = decodeURIComponentSafe(u.pathname).toLowerCase().replace(/\/+$/, "");
+  return config.allowPaths.some((a) => {
+    const i = a.indexOf("/");
+    const ah = i < 0 ? a : a.slice(0, i);
+    const ap = i < 0 ? "" : a.slice(i);
+    if (host !== ah && !host.endsWith("." + ah)) return false;
+    return ap === "" || path === ap || path.startsWith(ap + "/");
+  });
+}
+
+function decodeURIComponentSafe(s) {
+  try { return decodeURIComponent(s); } catch (e) { return s; }
+}
+
 function cleanConfig(c) {
   c = c && typeof c === "object" ? c : {};
   const uniq = (arr, f) => [...new Set((Array.isArray(arr) ? arr : []).map(f).filter(Boolean))];
@@ -65,6 +101,7 @@ function cleanConfig(c) {
     custom: uniq(c.custom, normalizeDomain),
     keywords: uniq(c.keywords, normalizeKeyword),
     scanPages: c.scanPages === true,
+    allowPaths: uniq(c.allowPaths, normalizeAllowPath),
   };
 }
 
@@ -184,14 +221,23 @@ async function buildRules(c) {
   for (let i = 0; i < c.custom.length; i += DOMAINS_PER_RULE) {
     const requestDomains = c.custom.slice(i, i + DOMAINS_PER_RULE);
     rules.push({
-      id: id++, priority: 1,
+      id: id++, priority: 3,
       action: { type: "redirect", redirect: { extensionPath: "/blocked.html?reason=site" } },
       condition: { requestDomains, resourceTypes: ["main_frame"] },
     });
     rules.push({
-      id: id++, priority: 1,
+      id: id++, priority: 3,
       action: { type: "block" },
       condition: { requestDomains, resourceTypes: ["sub_frame"] },
+    });
+  }
+  // Whitelisted pages (priority 2) beat keyword rules (1) but never site rules (3).
+  id = ALLOW_RULE_BASE;
+  for (const a of c.allowPaths) {
+    rules.push({
+      id: id++, priority: 2,
+      action: { type: "allow" },
+      condition: { urlFilter: "||" + a + "^", isUrlFilterCaseSensitive: false, resourceTypes: ["main_frame", "sub_frame"] },
     });
   }
   id = KEYWORD_RULE_BASE;
@@ -230,7 +276,7 @@ async function replaceRules(rules) {
 function applyConfig() {
   applying = applying.then(async () => {
     matcher = buildMatcher(config);
-    const key = JSON.stringify(config.active ? [config.custom, config.keywords] : null);
+    const key = JSON.stringify(config.active ? [config.custom, config.keywords, config.allowPaths] : null);
     if (key === appliedKey) return;
     try {
       await replaceRules(config.active ? await buildRules(config) : []);
@@ -266,6 +312,7 @@ function checkUrl(url) {
   let u;
   try { u = new URL(url); } catch (e) { return null; }
   if (hostBlocked(u.hostname)) return "site";
+  if (isAllowedPath(url)) return null;   // whitelisted page: word rules don't apply
   if (matcher.keywordRe && urlTexts(url).some((t) => matcher.keywordRe.test(t))) return "keyword";
   return null;
 }
@@ -316,7 +363,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== "object") return false;
   if (msg.type === "shieldhero-block-page" && sender.tab && sender.tab.id >= 0) {
     ready().then(() => {
-      if (!config.active || !config.scanPages || isOwnOrLocal(sender.tab.url || sender.url)) {
+      const pageUrl = sender.tab.url || sender.url;
+      if (!config.active || !config.scanPages || isOwnOrLocal(pageUrl) || isAllowedPath(pageUrl)) {
         sendResponse({ ok: false });
         return;
       }

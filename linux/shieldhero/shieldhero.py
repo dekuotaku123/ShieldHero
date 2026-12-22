@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crx           # noqa: E402  packs the browser extension (CRX3)
 import dnsfilter     # noqa: E402  local filtering DNS forwarder
 import installguard  # noqa: E402  blocks installing unauthorized browsers
+import listsync      # noqa: E402  shared blocklist/whitelist from GitHub
 
 VERSION = "1.1.0"
 PORT = 47613
@@ -457,7 +458,7 @@ class HostsGuard:
             return outside + "\n" if outside else ""
         return (outside + "\n\n" if outside else "") + section + "\n"
 
-    def enforce(self, on, s, dry_run, report):
+    def enforce(self, on, s, dry_run, report, extra=()):
         try:
             if not dry_run and os.geteuid() == 0:
                 unmount_over(HOSTS_PATH)
@@ -466,7 +467,7 @@ class HostsGuard:
                     current = f.read()
             except FileNotFoundError:
                 current = ""
-            wanted = self.merge(current, self.build_section(s.custom, s.safeIps) if on else None)
+            wanted = self.merge(current, self.build_section(list(s.custom) + [d for d in extra if d not in s.custom], s.safeIps) if on else None)
             same = current.rstrip() == wanted.rstrip()
             report.append("Hosts: " + ("ok" if same else ("WOULD update" if dry_run else "updated")) + " (%d lines)" % wanted.count("\n"))
             if same or dry_run:
@@ -1252,6 +1253,10 @@ class Shield:
         self.browsers = BrowserGuard()
         self.ext = ExtGuard()
         self.installs = InstallWatch()
+        self.lists = listsync.ListSync(DATA_DIR if not simulate else None,
+                                       load_domains(os.path.join(INSTALL_DIR, "data", "whitelist-builtin.txt")),
+                                       self.built_in, log=log)
+        self.lists.changed = lambda: self.wake.set()
         self.filters = []          # local DNS filters (IPv4, IPv6)
         self.filter_list = None    # the blocklist they were last given
         self.settings = load_settings()
@@ -1288,6 +1293,11 @@ class Shield:
             except Exception:
                 pass
 
+    def all_blocked(self):
+        """Your own sites plus the shared GitHub blocklist."""
+        own = list(self.settings.custom)
+        return own + [d for d in self.lists.blocked() if d not in own]
+
     def _start_filters(self):
         """Starts the local DNS filter on 127.0.0.1 and ::1 (whichever can be bound)."""
         for f in self.filters:
@@ -1307,7 +1317,7 @@ class Shield:
 
     def _update_filters(self, active, report):
         """Keeps the filters' blocklist current, restarts them if stuck, and tells nftables what to use."""
-        wanted = tuple(sorted(set(self.built_in) | set(self.settings.custom) | set(DOH_HOSTS)))
+        wanted = tuple(sorted(set(self.built_in) | set(self.all_blocked()) | set(DOH_HOSTS)))
         if self.filter_list != wanted:
             for f in self.filters:
                 f.set_blocklist(wanted)
@@ -1372,10 +1382,12 @@ class Shield:
             if not self.simulate:
                 self._update_filters(active, report)
             self.dns.enforce(active and s.lockDns, dry_run, report)
-            self.hosts.enforce(active, s, dry_run, report)
+            self.hosts.enforce(active, s, dry_run, report, self.lists.blocked())
             if active:
                 enforce_nss(dry_run, report)
-            self.policies.enforce(active, list(s.custom), dry_run, report, self.ext.id)
+            if active and not dry_run:
+                self.lists.maybe_check(now)   # every 3 h in the background (15 min after a failure)
+            self.policies.enforce(active, self.all_blocked(), dry_run, report, self.ext.id)
             report.append("Extension: " + ("force-installed (id %s)" % self.ext.id if self.ext.id else
                                            "not available (%s)" % (self.ext.error or "not packed")))
             if changed and not dry_run:
@@ -1383,7 +1395,7 @@ class Shield:
             # Slower steps (DNS lookups, openssl) after the protections are in place.
             if active and HostsGuard.refresh_safe_ips(s, now) and not dry_run:
                 save_settings(s)
-                self.hosts.enforce(active, s, dry_run, [])
+                self.hosts.enforce(active, s, dry_run, [], self.lists.blocked())
             if not dry_run and not self.ext.id and self.ext.error and time.monotonic() - self.ext.tried > 300:
                 self.ext.prepare()   # failed before (e.g. no openssl yet): retry every 5 minutes
             guard_browsers = active and s.blockOtherBrowsers
@@ -1416,6 +1428,7 @@ class Shield:
             "extension": {"id": self.ext.id, "version": self.ext.version, "error": self.ext.error,
                           "browsersCheckedIn": len(self.browsers.hellos)},
             "dnsFilter": [dict(f.stats, host=f.listen_host) for f in self.filters],
+            "lists": self.lists.status(),
             "events": recent_events(40), "platform": "linux",
         }
 
@@ -1423,8 +1436,10 @@ class Shield:
         """What the browser extension needs. Nothing secret: the built-in keywords and your own sites."""
         s = self.settings
         active = s.active(now_ms())
-        return {"active": active, "custom": list(s.custom) if active else [],
-                "keywords": self.ext.keywords if active else [], "scanPages": active}
+        return {"active": active, "custom": self.all_blocked() if active else [],
+                "keywords": self.ext.keywords if active else [], "scanPages": active,
+                # Shared whitelist ("name only"): these pages are exempt from word rules, not from site lists.
+                "allowPaths": self.lists.allow_paths() if active else []}
 
     def new_challenge(self):
         with self.lock:
@@ -1480,6 +1495,10 @@ class Shield:
                 log("Setting %s = %s" % (key, bool(val)))
             elif action == "lines":
                 s.challengeLines = max(5, min(10, int(val or 5)))
+            elif action == "listcheck":
+                if not self.lists.maybe_check(now_ms(), force=True):
+                    return "Checked less than a minute ago. Try again in a moment."
+                return None
             else:
                 return "Unknown action"
             save_settings(s)

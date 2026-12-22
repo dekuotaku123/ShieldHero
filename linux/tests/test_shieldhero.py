@@ -147,6 +147,15 @@ class ShieldApiTest(unittest.TestCase):
         self.assertEqual(s.settings.challengeLines, 8)
         self.assertIsNotNone(s.apply("lines", {"value": 5}))   # loosening needs the challenge
 
+    def test_ext_config_shared_lists(self):
+        s = sh.Shield(simulate=True)
+        s.lists.apply("badsite.example\n", "e1", "reddit.com/r/aww\n", "e2", 1000)
+        cfg = s.ext_config()
+        self.assertIn("badsite.example", cfg["custom"])          # shared blocklist applies at once
+        self.assertNotIn("reddit.com/r/aww", cfg["allowPaths"])  # new whitelist line waits 24 h
+        self.assertEqual(cfg["allowPaths"], s.lists.allow_paths())
+        self.assertIn("lists", s.status())
+
 
 class EdgeCaseTest(unittest.TestCase):
     def test_clock_moved_back_ends_pause(self):
