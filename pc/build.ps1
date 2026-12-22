@@ -39,7 +39,7 @@ Copy-Item "$root\ui\index.html" "$dist\ui\index.html" -Force
 Copy-Item "$root\data\adult-domains.txt" "$dist\adult-domains.txt" -Force
 # The 187 subreddits whitelisted from the start (the same file as lists/whitelist.txt in this repo).
 Copy-Item "$root\data\whitelist-builtin.txt" "$dist\whitelist-builtin.txt" -Force
-# The ShieldHero browser extension (repo root, based on BlockNSFW, MIT) and the keyword list shared with ShieldHero Linux.
+# The ShieldHero browser extension (repo root) and the keyword list shared with ShieldHero Linux.
 Copy-Item "$root\..\linux\data\adult-keywords.txt" "$dist\adult-keywords.txt" -Force
 Copy-Item "$root\..\extension" "$dist\extension" -Recurse -Force
 

@@ -466,7 +466,7 @@
     <details><summary>What if I lock myself out?</summary><div class="body"><p>You can't be locked out for good. On Android the longest wait is 24 hours (48 hours in Strict Mode); on Windows and Linux you type the text. There's no master code, so nobody, including the developer, can unlock it for you any faster.</p></div></details>
     <details><summary>How do I uninstall it?</summary><div class="body"><p>Turn protection off first (see <a href="#lock">the lock</a>), then uninstall normally: on Android turn off "Uninstall protection" in Settings and uninstall the app; on Windows use <b>Settings › Apps › Installed apps › ShieldHero PC › Uninstall</b>; on Linux run <code>sudo /opt/shieldhero/uninstall.sh</code>. The uninstaller puts your DNS, browser settings, hosts file and firewall back the way they were.</p></div></details>
     <details><summary>Will it drain my battery or slow things down?</summary><div class="body"><p>It's designed to be light: the checks run on the device without uploading anything, and the Android app has been tuned for battery use. On Xiaomi phones, allow Autostart and set battery mode to "No restrictions" so MIUI doesn't kill it.</p></div></details>
-    <details><summary>Is it open source?</summary><div class="body"><p>All of the source code is public on GitHub, so you can read and build it. The browser extension used on Windows is based on BlockNSFW, which is MIT-licensed (see Credits below).</p></div></details>
+    <details><summary>Is it open source?</summary><div class="body"><p>All of the source code is public on GitHub, so you can read it, check what it does and build it yourself.</p></div></details>
     <details><summary>Why do my browsers say "Managed by your organization"?</summary><div class="body"><p>That's how Chrome, Brave and Edge show that rules were set on this computer: here, the ShieldHero rules for SafeSearch, no incognito and your block list. No company or school is involved, and it goes away when you uninstall.</p></div></details>
   </div>
 </section>
@@ -489,7 +489,7 @@
       <h2>Built with</h2>
       <div class="card">
         <ul class="ticks">
-          <li>The Windows browser extension is based on <b>BlockNSFW 2.0.15</b> (MIT licence, © BlockNSFW contributors).</li>
+          <li>Open-source code from other projects is used under its licences; the licence texts ship inside the app.</li>
           <li><b>NSFW.js</b> (MIT) and <b>TensorFlow.js</b> (Apache 2.0) for on-device image checks.</li>
           <li>The <b>Public Suffix List</b> (MPL 2.0).</li>
           <li>Microsoft's <b>WebView2</b> for the Windows dashboard window.</li>
