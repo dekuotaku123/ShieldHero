@@ -610,7 +610,13 @@
             signal: controller ? controller.signal : undefined
           });
           if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : '?'));
-          var cfg = cleanConfig(await res.json());
+          var raw = await res.json();
+          var cfg = cleanConfig(raw);
+          // The build of the extension files the service has installed. When it differs from the running one, the
+          // browser is still running old files: let the background reload them.
+          if (raw && typeof raw.build === 'string' && raw.build && typeof o.onBuild === 'function') {
+            try { await o.onBuild(raw.build); } catch (_) {}
+          }
           if (typeof o.filterAllowPaths === 'function') {
             try { cfg.allowPaths = uniqMap(await o.filterAllowPaths(cfg.allowPaths.slice()), normalizeAllowPath); } catch (_) {}
           }

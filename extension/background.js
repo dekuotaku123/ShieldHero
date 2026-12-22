@@ -36,8 +36,21 @@ const shieldhero = SH.createHelloClient({
   version: EXTENSION_VERSION,
   ua: (typeof navigator !== 'undefined' && navigator.userAgent) || '',
   onState: (next, previous) => onManagedStateChange(next, previous),
-  filterAllowPaths: (list) => filterAllowPaths(list)
+  filterAllowPaths: (list) => filterAllowPaths(list),
+  onBuild: (build) => reloadIfOutdated(build)
 });
+
+// ShieldHero PC writes its build into the copy it installs (manifest "version_name": "2.0.0 build <id>"). After an
+// app update the folder holds new files, but the browser keeps running the old ones until the extension is
+// reloaded, so it reloads itself, at most once per build (no loop if this copy was loaded from another folder).
+const RUNNING_BUILD = ((browserAPI.runtime.getManifest().version_name || '').match(/build (\w+)/) || [])[1] || '';
+async function reloadIfOutdated(build) {
+  if (!/^\w{6,64}$/.test(build) || build === RUNNING_BUILD) return;
+  const got = await browserAPI.storage.local.get('shieldhero_reloaded_for');
+  if (got && got.shieldhero_reloaded_for === build) return;
+  await browserAPI.storage.local.set({ shieldhero_reloaded_for: build });
+  browserAPI.runtime.reload();
+}
 
 // Search engines: an allowed path there would also lift SafeSearch.
 const SEARCH_ENGINE_HOST_RE = /(^|\.)(google|bing|duckduckgo|yahoo|yandex|ya|ecosia|qwant|aol|presearch|startpage|baidu|naver)\.[a-z.]+$|(^|\.)search\.brave\.com$/;

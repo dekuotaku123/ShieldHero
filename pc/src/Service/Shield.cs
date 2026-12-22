@@ -143,6 +143,7 @@ namespace ShieldHeroPC
             {
                 { "active", active }, { "custom", active ? Blocked(s) : new List<string>() },
                 { "allowPaths", active ? Lists.AllowPaths() : new List<string>() },
+                { "build", Ext.Id != null ? Ext.Build : "" },
                 { "keywords", active ? Ext.Keywords : new List<string>() }, { "scanPages", active },
             };
         }

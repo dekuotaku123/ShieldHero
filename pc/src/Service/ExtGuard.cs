@@ -109,6 +109,8 @@ namespace ShieldHeroPC
             var manifestPath = Path.Combine(dir, "manifest.json");
             var manifest = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(manifestPath));
             manifest["key"] = Convert.ToBase64String(Crx.PublicKeyDer(Path.Combine(Folder, "key.xml")));
+            // The build id lets the running extension notice that newer files were installed and reload itself.
+            manifest["version_name"] = Convert.ToString(manifest["version"]) + " build " + Build;
             File.WriteAllText(manifestPath, js.Serialize(manifest));
             if (dir == UnpackedDir) File.WriteAllText(Path.Combine(Folder, "unpacked.hash"), Crx.SourceHash(src) + "|" + Id);
         }
@@ -119,6 +121,9 @@ namespace ShieldHeroPC
             var copy = Path.Combine(Folder, "unpacked.hash");
             return File.Exists(copy) && File.ReadAllText(copy) == a + "|" + Id;
         }
+
+        /// <summary>Short id of the installed extension files (changes with every update).</summary>
+        public string Build { get { var h = lastHash; return h == null ? "" : h.Substring(0, 12); } }
 
         public string UpdateXml() { return Crx.UpdateManifest(Id, Version, CrxUrl); }
     }
