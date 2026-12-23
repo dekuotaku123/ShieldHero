@@ -72,6 +72,12 @@ class StrictModePolicyTest {
         assertEquals(UnlockDecision.ChallengeRequired, StrictModePolicy.evaluate(state(unlockedUntil = 100), 100))
     }
 
+    @Test fun strictModeBeatsAnOpenWindow() {
+        val now = 100 * day
+        val until = now + StrictModePolicy.STRICT_LOCK_MS
+        assertEquals(UnlockDecision.LockedUntil(until), StrictModePolicy.evaluate(state(strictUntil = until, unlockedUntil = now + 5 * min), now))
+    }
+
     @Test fun challengeIsAtLeast200Words() {
         repeat(20) { seed ->
             val text = StrictModePolicy.generateChallenge(random = Random(seed))

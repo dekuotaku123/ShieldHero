@@ -9,6 +9,7 @@ import com.shieldhero.app.domain.PartnerCodes
 import com.shieldhero.app.domain.ProtectionState
 import com.shieldhero.app.domain.StrictModePolicy
 import com.shieldhero.app.domain.UnlockDecision
+import com.shieldhero.app.domain.UnlockRequests
 
 /**
  * Gatekeeper for "protected" changes (turning protection off, deleting rules, weakening strict
@@ -20,35 +21,58 @@ class ProtectionGuard(
     private val pinStore: () -> PinStore,
     private val partnerDao: PartnerDao,
 ) {
-    fun state(s: AppSettings, now: Long): ProtectionState = ProtectionState(
+    /** State for the change [key]: each weakening change has its own request (see [UnlockRequests]). */
+    fun state(s: AppSettings, key: String, now: Long): ProtectionState = UnlockRequests.state(
+        s.unlockRequests, key,
         protectionOn = s.protectionEnabled,
         strictUntil = if (s.strictActive(now)) s.commitmentUntil else 0L,
-        unlockRequestedAt = s.unlockRequestedAt,
-        unlockedUntil = s.unlockedUntil,
+        now = now,
     )
 
-    suspend fun decision(now: Long = System.currentTimeMillis()): UnlockDecision =
-        StrictModePolicy.evaluate(state(settings.current(), now), now)
+    /** Whether the change [key] can be made right now. */
+    suspend fun decision(key: String, now: Long = System.currentTimeMillis()): UnlockDecision =
+        StrictModePolicy.evaluate(state(settings.current(), key, now), now)
 
     suspend fun isStrictActive(now: Long = System.currentTimeMillis()): Boolean = engine.isStrictActive(now) || settings.current().strictActive(now)
 
-    /** True while a protected change can be made without asking (protection off, or an unlock window open). */
-    suspend fun needsGrant(now: Long = System.currentTimeMillis()): Boolean {
+    /** True when making the change [key] now would use up a finished request (protection on, no window open for it). */
+    suspend fun needsGrant(key: String, now: Long = System.currentTimeMillis()): Boolean {
         val s = settings.current()
-        return s.protectionEnabled && now >= s.unlockedUntil
+        return s.protectionEnabled && UnlockRequests.windowUntil(s.unlockRequests, key) <= now
     }
 
-    suspend fun startCooldown(now: Long = System.currentTimeMillis()) = settings.setUnlockRequestedAt(now)
+    /** Starts the one-day wait for the change [key] only. */
+    suspend fun startCooldown(key: String, label: String, now: Long = System.currentTimeMillis()) =
+        settings.updateUnlockRequests(now) { UnlockRequests.start(it, key, label, now) }
 
-    suspend fun cancelCooldown() = settings.setUnlockRequestedAt(0)
+    /** Cancels the request that decides the change [key]. */
+    suspend fun cancelCooldown(key: String, now: Long = System.currentTimeMillis()) =
+        settings.updateUnlockRequests(now) { UnlockRequests.cancel(it, key, now) }
 
-    /** Opens the short unlock window after a satisfied challenge / PIN / partner code / cooldown. */
-    suspend fun grant(now: Long = System.currentTimeMillis()) = settings.grantUnlock(now + StrictModePolicy.UNLOCK_WINDOW_MS)
+    /** Removes the request with exactly this key (the request status card). */
+    suspend fun removeRequest(key: String, now: Long = System.currentTimeMillis()) =
+        settings.updateUnlockRequests(now) { UnlockRequests.remove(it, key) }
 
-    /** Typing the lines exactly starts the one-day cooldown (it does not unlock anything by itself). */
-    suspend fun tryChallenge(expected: String, typed: String): Boolean {
+    /**
+     * Uses the finished request for the change [key] and opens a short window for that change only
+     * (so a background service can finish it, or it can be repeated). Nothing else is unlocked.
+     */
+    suspend fun grant(key: String, now: Long = System.currentTimeMillis()) = settings.grantUnlock(key, now + StrictModePolicy.UNLOCK_WINDOW_MS, now)
+
+    /**
+     * For changes made outside the app's dialog (Emergency pause, notification buttons): true when
+     * the change [key] is allowed now, and a finished request for it is used up.
+     */
+    suspend fun useIfAllowed(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (decision(key, now) != UnlockDecision.Allowed) return false
+        if (needsGrant(key, now)) grant(key, now)
+        return true
+    }
+
+    /** Typing the lines exactly starts the one-day cooldown for [key] (it does not unlock anything by itself). */
+    suspend fun tryChallenge(key: String, label: String, expected: String, typed: String): Boolean {
         val ok = StrictModePolicy.isChallengeSatisfied(expected, typed)
-        if (ok && decision() == UnlockDecision.ChallengeRequired) startCooldown()
+        if (ok && decision(key) == UnlockDecision.ChallengeRequired) startCooldown(key, label)
         return ok
     }
 
@@ -72,6 +96,16 @@ class ProtectionGuard(
         val hit = undo.keys.firstNotNullOfOrNull { k -> com.shieldhero.app.domain.UndoWindow.find(raw, k, now)?.takeIf { undo.allows(it.value) } }
             ?: return false
         settings.consumeChange(hit.key, now)
+        return true
+    }
+
+    /**
+     * [undoOpen] for the change [key]: when it is open, that change's short window is opened too,
+     * so a background service that checks [decision] (focus pause/stop) accepts it.
+     */
+    suspend fun undoOpen(undo: com.shieldhero.app.domain.Undo, key: String, label: String = key, now: Long = System.currentTimeMillis()): Boolean {
+        if (!undoOpen(undo, now)) return false
+        settings.updateUnlockRequests(now) { UnlockRequests.openWindow(it, key, now + StrictModePolicy.UNLOCK_WINDOW_MS, label) }
         return true
     }
 

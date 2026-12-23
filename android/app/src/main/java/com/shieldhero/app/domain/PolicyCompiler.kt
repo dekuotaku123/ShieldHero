@@ -89,6 +89,9 @@ class ActivePolicy(
         return BlockHit(BlockKind.KEYWORD, kw.pattern, url)
     }
 
+    /** The blocked keyword rule (the user's own or a category's) found in plain [text], e.g. an in-app search query. */
+    fun keywordIn(text: String): KeywordRule? = keywordMatcher.firstMatch(text)
+
     /** DNS-level check: domains only, keywords are matched against the host name. */
     fun checkHost(host: String): BlockHit? {
         when (val v = domainMatcher.match(host)) {

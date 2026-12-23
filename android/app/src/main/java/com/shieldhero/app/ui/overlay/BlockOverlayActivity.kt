@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shieldhero.app.container
 import com.shieldhero.app.domain.StreakCalculator
 import com.shieldhero.app.domain.UnlockDecision
+import com.shieldhero.app.domain.UnlockRequests
 import com.shieldhero.app.domain.model.BlockHit
 import com.shieldhero.app.domain.model.BlockKind
 import com.shieldhero.app.ui.MainActivity
@@ -154,7 +155,8 @@ private fun BlockScreen(
         value = start?.let { StreakCalculator.breakdown(StreakCalculator.elapsed(it, System.currentTimeMillis())).days } ?: 0L
     }
     // Emergency pause is only offered when Strict Mode would allow turning protection off right now.
-    val canPause by produceState(false) { value = allowPause && c.guard.decision() == UnlockDecision.Allowed }
+    // Pausing has its own request (key "pause"): a request made for another change doesn't count.
+    val canPause by produceState(false) { value = allowPause && c.guard.decision(UnlockRequests.PAUSE_KEY) == UnlockDecision.Allowed }
 
     val scale = if (com.shieldhero.app.ui.common.rememberScreenVisible()) {
         val breath = rememberInfiniteTransition(label = "breath")
@@ -213,6 +215,8 @@ private fun BlockScreen(
         if (canPause) {
             TextButton(onClick = {
                 scope.launch {
+                    // Uses up the finished pause request (it is checked again: it may have run out meanwhile).
+                    if (!c.guard.useIfAllowed(UnlockRequests.PAUSE_KEY)) return@launch
                     c.settings.setPausedUntil(System.currentTimeMillis() + 5 * 60_000L)
                     onPaused()
                 }

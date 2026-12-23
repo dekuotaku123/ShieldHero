@@ -23,6 +23,8 @@ class ShieldApp : Application() {
             container.settings.migrateStrictLock()
             container.settings.capLongLocks()
             container.settings.startLegacyLimitGrace()
+            // The one unlock request of older versions becomes an "any one change" request.
+            container.settings.migrateUnlockRequests()
         }
         // Shared lists from GitHub: soon after start if the last check is over 3 hours old.
         container.scope.launch {

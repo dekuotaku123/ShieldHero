@@ -86,6 +86,27 @@ object AdultContentClassifier {
         return out.filter { it.isNotEmpty() }
     }
 
+    /**
+     * The strongly explicit terms (single words and short phrases) in a short [text], such as a
+     * search query, in the order they appear. [ignore]: allowlisted words/phrases (lower case).
+     */
+    fun strongTermsIn(text: String, ignore: Set<String> = emptySet()): List<String> {
+        val tokens = tokenize(text)
+        val out = LinkedHashSet<String>()
+        for (i in tokens.indices) {
+            val sb = StringBuilder()
+            for (n in 0 until MAX_PHRASE_WORDS) {
+                val j = i + n
+                if (j >= tokens.size) break
+                if (n > 0) sb.append(' ')
+                sb.append(tokens[j])
+                val phrase = sb.toString()
+                if (LEXICON[phrase]?.strong == true && phrase !in ignore) out += phrase
+            }
+        }
+        return out.toList()
+    }
+
     /** [ignore]: allowlisted words/phrases (lower case) that never count. */
     fun classify(text: String, sensitivity: ContentSensitivity = ContentSensitivity.BALANCED, ignore: Set<String> = emptySet()): Verdict {
         val tokens = tokenize(text)

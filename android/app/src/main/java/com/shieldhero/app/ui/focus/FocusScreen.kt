@@ -125,9 +125,9 @@ fun FocusScreen(onEditProfile: (Long) -> Unit) {
                                 if (s.focusPaused()) {
                                     Button(onClick = { vm.resume(context) }) { Text("Resume") }
                                 } else {
-                                    FilledTonalButton(onClick = { gate.protect("Pause focus session", Undo("focus")) { vm.pause(context) } }) { Text("Pause") }
+                                    FilledTonalButton(onClick = { gate.protect("Pause focus session", Undo("focus"), key = com.shieldhero.app.services.FocusSessionService.KEY_PAUSE) { vm.pause(context) } }) { Text("Pause") }
                                 }
-                                OutlinedButton(onClick = { gate.protect("Stop focus session", Undo("focus")) { vm.stop(context) } }, modifier = Modifier.testTag("focus_stop")) { Text("Stop") }
+                                OutlinedButton(onClick = { gate.protect("Stop focus session", Undo("focus"), key = com.shieldhero.app.services.FocusSessionService.KEY_STOP) { vm.stop(context) } }, modifier = Modifier.testTag("focus_stop")) { Text("Stop") }
                             }
                         }
                     } else {

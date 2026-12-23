@@ -197,8 +197,13 @@ class ShieldUiTest {
         text.split(Regex("\\s+")).filter { it.isNotBlank() }.forEach { w -> rule.onNodeWithTag("challenge_input").performTextInput("$w ") }
         rule.onNodeWithTag("unlock_confirm").assertIsEnabled().performClick()
         // Typing only starts the wait: protection stays on.
-        rule.waitUntil(10_000) { runBlocking { container.settings.current().unlockRequestedAt > 0 } }
+        rule.waitUntil(10_000) { runBlocking { container.settings.current().unlockRequests.any { it.key == "Turn off protection" && it.requestedAt > 0 } } }
         assertTrue(runBlocking { container.settings.current().protectionEnabled })
+        // The request is for that change only: pausing still needs its own.
+        assertEquals(
+            com.shieldhero.app.domain.UnlockDecision.ChallengeRequired,
+            runBlocking { container.guard.decision(com.shieldhero.app.domain.UnlockRequests.PAUSE_KEY) },
+        )
     }
 
     @Test fun strictModeCannotBeUnlocked() {

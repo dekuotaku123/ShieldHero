@@ -33,8 +33,8 @@ data class AppSettings(
     val commitmentUntil: Long = 0,
     val challengeSentences: Int = 7, // unused since the 200-word challenge; kept for old backups
     val customChallenge: String = "",
-    val unlockRequestedAt: Long = 0,
-    val unlockedUntil: Long = 0,
+    /** Per-change unlock requests (see UnlockRequests); a request made before 1.5.3 shows as "any one change". */
+    val unlockRequests: List<com.shieldhero.app.domain.UnlockRequest> = emptyList(),
     val tamperGuard: Boolean = true,
     /** Cover the Ultra / extreme battery saver switch (it kills ShieldHero and takes its permissions). */
     val blockUltraSaver: Boolean = true,
@@ -107,8 +107,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val strictLockMigrated = booleanPreferencesKey("strict_lock_migrated")
         val challengeSentences = intPreferencesKey("challenge_sentences")
         val customChallenge = stringPreferencesKey("custom_challenge")
+        /** Before per-change requests: one request for everything. Only read to carry it over. */
         val unlockRequestedAt = longPreferencesKey("unlock_requested_at")
+        /** Before per-change requests: one unlock window for everything. No longer used. */
         val unlockedUntil = longPreferencesKey("unlocked_until")
+        val unlockRequests = stringPreferencesKey("unlock_requests")
         val tamperGuard = booleanPreferencesKey("tamper_guard")
         val blockUltraSaver = booleanPreferencesKey("block_ultra_saver")
         val guardDateTime = booleanPreferencesKey("guard_date_time")
@@ -160,8 +163,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             commitmentUntil = this[K.commitmentUntil] ?: d.commitmentUntil,
             challengeSentences = (this[K.challengeSentences] ?: d.challengeSentences).coerceIn(5, 8),
             customChallenge = this[K.customChallenge] ?: d.customChallenge,
-            unlockRequestedAt = this[K.unlockRequestedAt] ?: d.unlockRequestedAt,
-            unlockedUntil = this[K.unlockedUntil] ?: d.unlockedUntil,
+            unlockRequests = unlockRequestList(),
             tamperGuard = this[K.tamperGuard] ?: d.tamperGuard,
             blockUltraSaver = this[K.blockUltraSaver] ?: d.blockUltraSaver,
             guardDateTime = this[K.guardDateTime] ?: d.guardDateTime,
@@ -198,6 +200,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         )
     }
 
+    /** Stored requests, plus the old single request (if it was never carried over) as "any one change". */
+    private fun Preferences.unlockRequestList(): List<com.shieldhero.app.domain.UnlockRequest> =
+        com.shieldhero.app.domain.UnlockRequests.withLegacy(
+            com.shieldhero.app.domain.UnlockRequests.parse(this[K.unlockRequests]),
+            this[K.unlockRequestedAt] ?: 0L,
+        )
+
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
@@ -215,13 +224,12 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             it[K.commitmentUntil] = now + StrictModePolicy.STRICT_LOCK_MS
             it[K.protectionEnabled] = true
             it[K.pausedUntil] = 0L
-            it[K.unlockedUntil] = 0L
-            it[K.unlockRequestedAt] = 0L
+            clearUnlockRequests(it)
         } else {
             it[K.commitmentUntil] = 0L
         }
     }
-    suspend fun setUnlockMode(v: UnlockMode) = edit { it[K.unlockMode] = v.name; it[K.unlockRequestedAt] = 0L }
+    suspend fun setUnlockMode(v: UnlockMode) = edit { it[K.unlockMode] = v.name; clearUnlockRequests(it) }
     suspend fun setCooldownMinutes(v: Int) = edit { it[K.cooldownMinutes] = v }
     suspend fun setCommitmentUntil(v: Long) = edit { it[K.commitmentUntil] = StrictModePolicy.clampLockUntil(v, System.currentTimeMillis()) }
 
@@ -249,10 +257,39 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
     suspend fun setChallengeSentences(v: Int) = edit { it[K.challengeSentences] = v.coerceIn(5, 8) }
     suspend fun setCustomChallenge(v: String) = edit { it[K.customChallenge] = v }
-    suspend fun setUnlockRequestedAt(v: Long) = edit { it[K.unlockRequestedAt] = v }
-    suspend fun grantUnlock(until: Long) = edit {
-        it[K.unlockedUntil] = until
-        it[K.unlockRequestedAt] = 0L
+
+    private fun clearUnlockRequests(p: MutablePreferences) {
+        p[K.unlockRequests] = ""
+        p[K.unlockRequestedAt] = 0L
+        p[K.unlockedUntil] = 0L
+    }
+
+    /**
+     * Changes the unlock requests in one step (read, change, prune, write). The old single request
+     * is carried over into the list the first time this runs, then cleared.
+     */
+    suspend fun updateUnlockRequests(
+        now: Long = System.currentTimeMillis(),
+        change: (List<com.shieldhero.app.domain.UnlockRequest>) -> List<com.shieldhero.app.domain.UnlockRequest>,
+    ) = edit { changeUnlockRequests(it, now, change) }
+
+    private fun changeUnlockRequests(
+        p: MutablePreferences,
+        now: Long,
+        change: (List<com.shieldhero.app.domain.UnlockRequest>) -> List<com.shieldhero.app.domain.UnlockRequest>,
+    ) {
+        val next = com.shieldhero.app.domain.UnlockRequests.prune(change(p.unlockRequestList()), now)
+        p[K.unlockRequests] = com.shieldhero.app.domain.UnlockRequests.serialize(next)
+        p[K.unlockRequestedAt] = 0L
+        p[K.unlockedUntil] = 0L
+    }
+
+    /** Once at start: carries the old single request over (see [updateUnlockRequests]) and drops finished ones. */
+    suspend fun migrateUnlockRequests(now: Long = System.currentTimeMillis()) = updateUnlockRequests(now) { it }
+
+    /** Uses the ready request for [key] (if any) and opens that change's short window. */
+    suspend fun grantUnlock(key: String, until: Long, now: Long = System.currentTimeMillis()) = edit {
+        changeUnlockRequests(it, now) { list -> com.shieldhero.app.domain.UnlockRequests.grant(list, key, now, until) }
         it[K.partnerRequestedAt] = 0L
     }
     suspend fun setTamperGuard(v: Boolean) = edit { it[K.tamperGuard] = v }

@@ -263,13 +263,15 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 Text("How unlocking works", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                 Text(
                     "Normal mode: to turn off or weaken protection, type a text of ${StrictModePolicy.CHALLENGE_MIN_WORDS}+ words exactly (no pasting), then wait 1 day. " +
-                        "After the wait you have 1 more day to make the change.\n" +
+                        "After the wait you have 1 more day to make the change. Each request unlocks only the change it was made for, once. " +
+                        "While protection is off, everything can be changed freely.\n" +
                         "Strict Mode: for 2 days nothing can be turned off, weakened or uninstalled, whatever happens. After that, normal mode applies again.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             }
         }
+        item { com.shieldhero.app.ui.common.UnlockRequestsCard(s.unlockRequests, Modifier.fillMaxWidth(), showEmpty = true) }
         item {
             BentoCard(Modifier.fillMaxWidth()) {
                 SwitchRow(

@@ -5,14 +5,18 @@ import java.security.SecureRandom
 import java.util.Base64
 import kotlin.random.Random
 
-/** Snapshot of everything that decides whether a protected change is allowed right now. */
+/**
+ * Snapshot of everything that decides whether ONE protected change is allowed right now
+ * (requests are per change, see [UnlockRequests.state]).
+ */
 data class ProtectionState(
     /** Protection is switched on (a pause still counts as on). */
     val protectionOn: Boolean,
     /** End of the current Strict Mode lock; 0 when Strict Mode is off. */
     val strictUntil: Long,
-    /** When the typed request started the one-day cooldown; 0 when none is running. */
+    /** When the typed request for this change started its one-day cooldown; 0 when there is none. */
     val unlockRequestedAt: Long,
+    /** End of the short window after this change's request was used; 0 when none is open. */
     val unlockedUntil: Long,
 )
 
@@ -31,7 +35,7 @@ sealed interface UnlockDecision {
  *  - Strict Mode: a [STRICT_LOCK_MS] lock. No unlock, partner code, pause or cooldown gets around it.
  */
 object StrictModePolicy {
-    /** After a successful unlock, protected changes stay allowed for this long. */
+    /** After a request is used, the same change stays allowed for this long. */
     const val UNLOCK_WINDOW_MS = 5 * 60_000L
     /** Normal mode: wait this long after typing the lines. */
     const val COOLDOWN_MS = 24 * 3_600_000L
@@ -62,9 +66,9 @@ object StrictModePolicy {
     fun clampCooldownMinutes(minutes: Int): Int = minutes.coerceIn(1, 24 * 60)
 
     fun evaluate(s: ProtectionState, now: Long): UnlockDecision {
-        if (now < s.unlockedUntil) return UnlockDecision.Allowed
         if (now < s.strictUntil) return UnlockDecision.LockedUntil(s.strictUntil)
         if (!s.protectionOn) return UnlockDecision.Allowed // nothing to protect
+        if (now < s.unlockedUntil) return UnlockDecision.Allowed
         if (s.unlockRequestedAt <= 0) return UnlockDecision.ChallengeRequired
         val readyAt = s.unlockRequestedAt + COOLDOWN_MS
         return when {

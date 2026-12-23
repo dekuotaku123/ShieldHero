@@ -48,15 +48,15 @@ class FocusSessionService : LifecycleService() {
             }
             ACTION_PAUSE -> {
                 val s = settings.current()
-                if (s.focusRunning(now) && unlocked(now)) settings.pauseFocus(s.focusEndsAt - now)
+                if (s.focusRunning(now) && unlocked(KEY_PAUSE, now)) settings.pauseFocus(s.focusEndsAt - now)
             }
             ACTION_RESUME -> {
                 val s = settings.current()
                 if (s.focusPaused()) settings.resumeFocus(now + s.focusPausedRemainingMs)
             }
             ACTION_STOP -> {
-                // Under Strict Mode the in-app gate must have opened the unlock window first.
-                if (unlocked(now)) {
+                // The in-app gate must have opened this change's window first (or protection is off).
+                if (unlocked(KEY_STOP, now)) {
                     finish(completed = false)
                     return
                 }
@@ -71,10 +71,9 @@ class FocusSessionService : LifecycleService() {
         startTicker()
     }
 
-    private suspend fun unlocked(now: Long): Boolean {
-        val c = applicationContext.container
-        return c.guard.decision(now) == com.shieldhero.app.domain.UnlockDecision.Allowed
-    }
+    /** Allowed only for this change ([KEY_PAUSE] / [KEY_STOP]); a finished request for it is used up. */
+    private suspend fun unlocked(key: String, now: Long): Boolean =
+        applicationContext.container.guard.useIfAllowed(key, now)
 
     private fun startTicker() {
         ticker?.cancel()
@@ -178,6 +177,9 @@ class FocusSessionService : LifecycleService() {
         const val ACTION_RESTORE = "focus.RESTORE"
         const val EXTRA_MINUTES = "minutes"
         const val EXTRA_PROFILE = "profile"
+        /** Unlock request keys: pausing and stopping a focus session each need their own request. */
+        const val KEY_PAUSE = "focus:pause"
+        const val KEY_STOP = "focus:stop"
 
         fun start(context: Context, minutes: Int, profileId: Long?) = send(
             context,

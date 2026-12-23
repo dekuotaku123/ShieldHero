@@ -182,11 +182,15 @@ fun ShieldScreen(onOpenPermissions: () -> Unit, onOpenFocus: () -> Unit, onOpenS
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (enable) gate.strengthen("protection") { vm.setProtection(true) } else gate.protect("Turn off protection", Undo("protection")) { vm.setProtection(false) }
                 },
-                onPause = { m -> gate.protect("Pause protection for $m min") { vm.pause(m) } },
+                onPause = { m -> gate.protect("Pause protection", key = com.shieldhero.app.domain.UnlockRequests.PAUSE_KEY) { vm.pause(m) } },
                 onResume = { vm.resume() },
                 allowPause = s.allowEmergencyPause || !strict,
                 onOpenSettings = onOpenSettings,
             )
+        }
+        // Unlock requests that are waiting or ready (only when there are some).
+        if (com.shieldhero.app.domain.UnlockRequests.visible(s.unlockRequests, now).isNotEmpty()) {
+            item { com.shieldhero.app.ui.common.UnlockRequestsCard(s.unlockRequests, Modifier.fillMaxWidth()) }
         }
         // Week capsules
         item { WeekStrip(vm.weekDates(), thisWeek) }

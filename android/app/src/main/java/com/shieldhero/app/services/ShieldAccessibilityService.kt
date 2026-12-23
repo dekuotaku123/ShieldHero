@@ -2,7 +2,9 @@ package com.shieldhero.app.services
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -22,6 +24,7 @@ import com.shieldhero.app.domain.model.RuleType
 import kotlinx.coroutines.launch
 import com.shieldhero.app.domain.BuiltInLists
 import com.shieldhero.app.domain.FeedRule
+import com.shieldhero.app.domain.RedditGuard
 import com.shieldhero.app.domain.SafeSearch
 import com.shieldhero.app.domain.model.BlockHit
 import com.shieldhero.app.domain.model.BlockKind
@@ -66,6 +69,13 @@ class ShieldAccessibilityService : AccessibilityService() {
     private var lastEscapeAt = 0L
     private var escapeBusyUntil = 0L
     private var redditBusyUntil = 0L
+    // Reddit NSFW guard (main thread only): recent scroll-skips, and a tap on an NSFW-tagged item.
+    private var redditSkipAt = 0L
+    private var redditSkipCount = 0
+    private var redditSkipSig = ""
+    private var redditTapAt = 0L
+    // Where Reddit's search box was seen showing its "Search ..." placeholder.
+    private var redditSearchBox: Rect? = null
     private val urlSeenAt = HashMap<String, Long>()
     private val noUrlSince = HashMap<String, Long>()
     private val tamperCover by lazy { TamperCover(this) }
@@ -131,6 +141,8 @@ class ShieldAccessibilityService : AccessibilityService() {
                 // Tapping the extreme battery saver row or switch: back out before it can be confirmed.
                 if (isUltraSaverEvent(event) && ultraSaverGuarded(System.currentTimeMillis())) onTamper()
                 else runCatching { onSettingsClick(event) }
+            } else if (pkg in BuiltInLists.redditPackages) {
+                runCatching { onRedditClick(pkg, event) }
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
@@ -590,7 +602,10 @@ class ShieldAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (pkg in BuiltInLists.redditPackages && settings.redditNsfwGuard && checkRedditNsfw(root, now)) return
+        if (pkg in BuiltInLists.redditPackages && settings.redditNsfwGuard) {
+            if (checkRedditSearch(root, policy, now)) return
+            if (checkRedditNsfw(root, now)) return
+        }
 
         policy.feeds.filter { it.packageName == pkg && it.viewIds != listOf("*") }.firstOrNull { isFeedVisible(root, it) }?.let { feed ->
             val key = "reel:${feed.id}"
@@ -706,33 +721,162 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     /**
      * Reddit marks NSFW posts with a short "NSFW" tag and gates 18+ communities behind a
-     * "mature content" screen. In a scrolling feed we scroll past the post; on a post,
-     * video player or gate (nothing to scroll) we go back. Returns true if it acted.
+     * "mature content" screen. In a scrolling feed we scroll past the post. We go back instead on an
+     * opened post (post and comments are one list there, so scrolling would only hide the post until
+     * the user scrolls up again), a video player or gate (nothing to scroll), right after an NSFW item
+     * was tapped, when scrolling didn't move the tag, and when the tags keep coming (NSFW search
+     * results or community). Returns true if it acted.
      */
     private fun checkRedditNsfw(root: AccessibilityNodeInfo, now: Long): Boolean {
         if (now < redditBusyUntil) return false
-        val tagged = REDDIT_NSFW_CUES.flatMap { cue -> root.findAccessibilityNodeInfosByText(cue) }
-            .firstOrNull { n -> n.isVisibleToUser && !n.isEditable && isNsfwMarker(n) } ?: return false
-        redditBusyUntil = now + 700
-        val c = applicationContext.container
-        if (!debounced("reddit:nsfw", now)) {
-            c.engine.record(BlockHit(BlockKind.CONTENT, "Reddit", "NSFW post skipped"), now)
-            Toast.makeText(this, "NSFW post hidden", Toast.LENGTH_SHORT).show()
+        val pkg = root.packageName?.toString().orEmpty()
+        val tagged = findRedditMarker(root) ?: return false
+        val sinceTap = now - redditTapAt
+        if (sinceTap < REDDIT_TAP_SETTLE_MS) {
+            // An NSFW item was just tapped: let its post open, then back out of the post (not the feed).
+            scheduleContentCheck(pkg, REDDIT_TAP_SETTLE_MS - sinceTap + 50)
+            return true
         }
-        var p: AccessibilityNodeInfo? = tagged.parent
-        while (p != null && !p.isScrollable) p = p.parent
-        val scrolled = p?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
-        if (!scrolled) performGlobalAction(GLOBAL_ACTION_BACK)
+        val b = Rect().also { tagged.getBoundsInScreen(it) }
+        val sig = "${tagged.text}|${tagged.contentDescription}|${b.left},${b.top}"
+        val recent = now - redditSkipAt < REDDIT_RESKIP_MS
+        if (!recent) redditSkipCount = 0
+        val leave = sinceTap < REDDIT_TAP_MS || isRedditPostPage(root) ||
+            (recent && (sig == redditSkipSig || redditSkipCount >= REDDIT_MAX_SKIPS))
+        redditBusyUntil = now + REDDIT_BUSY_MS
+        if (!debounced("reddit:nsfw", now)) {
+            applicationContext.container.engine.record(BlockHit(BlockKind.CONTENT, "Reddit", if (leave) "NSFW post closed" else "NSFW post skipped"), now)
+            Toast.makeText(this, if (leave) "NSFW post closed" else "NSFW post hidden", Toast.LENGTH_SHORT).show()
+        }
+        var scrolled = false
+        if (!leave) {
+            var p: AccessibilityNodeInfo? = tagged.parent
+            while (p != null && !p.isScrollable) p = p.parent
+            scrolled = p?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+        }
+        if (scrolled) {
+            redditSkipCount++
+            redditSkipAt = now
+            redditSkipSig = sig
+        } else {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            redditSkipCount = 0
+            redditSkipAt = 0L
+            redditSkipSig = ""
+            redditTapAt = 0L
+        }
+        // Look again once things settled: a tag still there after a scroll means scrolling can't get rid of it.
+        scheduleContentCheck(pkg, REDDIT_RECHECK_MS)
         return true
     }
 
-    private fun isNsfwMarker(n: AccessibilityNodeInfo): Boolean {
-        val text = n.text?.toString()?.trim().orEmpty()
-        val desc = n.contentDescription?.toString()?.trim().orEmpty()
-        fun tag(s: String) = s.equals("nsfw", true) || (s.length <= 40 && Regex("(?i)\\bnsfw\\b").containsMatchIn(s))
-        fun gate(s: String) = s.length <= 200 && Regex("(?i)(18\\+|over 18|mature content|adult content)").containsMatchIn(s) &&
-            Regex("(?i)(communit|view|content|post)").containsMatchIn(s)
-        return tag(text) || tag(desc) || gate(text) || gate(desc) || Regex("(?i)\\bnsfw\\b").containsMatchIn(desc)
+    /** The first visible node on screen (or under [root]) that carries Reddit's NSFW tag or 18+ gate. */
+    private fun findRedditMarker(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        REDDIT_NSFW_CUES.asSequence().flatMap { cue -> root.findAccessibilityNodeInfosByText(cue).asSequence() }
+            .firstOrNull { n ->
+                n.isVisibleToUser && !n.isEditable &&
+                    RedditGuard.isMarker(n.text?.toString().orEmpty(), n.contentDescription?.toString().orEmpty())
+            }
+
+    /** An opened post: its comment box ("Add a comment") or comments' reply buttons are on screen. */
+    private fun isRedditPostPage(root: AccessibilityNodeInfo): Boolean =
+        REDDIT_POST_PAGE_CUES.any { cue ->
+            root.findAccessibilityNodeInfosByText(cue).any { n ->
+                n.isVisibleToUser && listOfNotNull(n.text, n.contentDescription, if (n.isEditable) n.hintText else null).any { s ->
+                    val t = s.toString().trim()
+                    if (cue == "Reply") t.equals(cue, true) else t.length <= 60 && t.startsWith(cue, true)
+                }
+            }
+        }
+
+    /** A tap on a Reddit item that carries the NSFW tag: back out of the post it opens. */
+    private fun onRedditClick(pkg: String, event: AccessibilityEvent) {
+        if (applicationContext.container.engine.settings()?.redditNsfwGuard != true) return
+        val text = event.text.joinToString(" ")
+        val desc = event.contentDescription?.toString().orEmpty()
+        val tagged = RedditGuard.isMarker(text, desc) || RedditGuard.isDescTag(text) ||
+            event.source?.let { src ->
+                RedditGuard.isMarker(src.text?.toString().orEmpty(), src.contentDescription?.toString().orEmpty()) ||
+                    findRedditMarker(src) != null
+            } == true
+        if (!tagged) return
+        redditTapAt = System.currentTimeMillis()
+        scheduleContentCheck(pkg, REDDIT_TAP_SETTLE_MS + 50)
+    }
+
+    /**
+     * Reddit search: a query with a blocked keyword or an explicit word is not searched. While it is
+     * in the search box the box is cleared; on the results page we go back. Returns true if it acted.
+     */
+    private fun checkRedditSearch(root: AccessibilityNodeInfo, policy: ActivePolicy, now: Long): Boolean {
+        if (now < redditBusyUntil) return false
+        val screen = Rect().also { root.getBoundsInScreen(it) }
+        val topBand = screen.top + screen.height() / 4
+        // The results page has its tabs (Posts, Communities, Comments, Media, People) under the query.
+        val resultsPage = REDDIT_RESULT_TABS.all { tab ->
+            root.findAccessibilityNodeInfosByText(tab).any { n ->
+                n.isVisibleToUser && (n.text?.toString()?.trim().equals(tab, true) || n.contentDescription?.toString()?.trim()?.startsWith(tab, true) == true)
+            }
+        }
+        // Cheap unless there is something to look at: the box being typed in, or the results page.
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+        if (focused == null && !resultsPage) return false
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(if (resultsPage) root else focused!!)
+        var visited = 0
+        val b = Rect()
+        while (stack.isNotEmpty() && visited < REDDIT_SEARCH_MAX_NODES) {
+            val n = stack.removeLast()
+            visited++
+            if (resultsPage) for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+            if (!n.isVisibleToUser) continue
+            val text = n.text?.toString() ?: continue
+            if (text.isBlank() || text.length > 200) continue
+            n.getBoundsInScreen(b)
+            val isQuery = if (n.isEditable) {
+                if (n.isShowingHintText || REDDIT_SEARCH_PLACEHOLDER.matches(text.trim())) {
+                    redditSearchBox = Rect(b) // remember where the search box is
+                    continue
+                }
+                isRedditSearchBox(n, b, topBand)
+            } else {
+                text.length <= 100 && b.bottom <= topBand && (resultsPage || isSearchId(n))
+            }
+            if (!isQuery) continue
+            val rule = policy.keywordIn(text)
+            val term = if (rule == null) RedditGuard.explicitSearchTerm(text, policy.allowedKeywords, typing = n.isEditable && n.isFocused) else null
+            if (rule == null && term == null) continue
+            redditBusyUntil = now + REDDIT_BUSY_MS
+            if (!debounced("reddit:search", now)) {
+                val hit = if (rule != null) BlockHit(BlockKind.KEYWORD, rule.pattern, "Reddit search")
+                else BlockHit(BlockKind.CONTENT, "Reddit", "Explicit search blocked ($term)")
+                applicationContext.container.engine.record(hit, now)
+                Toast.makeText(this, "Search blocked", Toast.LENGTH_SHORT).show()
+            }
+            val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "") }
+            val cleared = n.isEditable && n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (!cleared) performGlobalAction(GLOBAL_ACTION_BACK)
+            // The screen we land on (the search box with the query still in it) is checked again.
+            scheduleContentCheck(root.packageName?.toString().orEmpty(), REDDIT_RECHECK_MS)
+            return true
+        }
+        return false
+    }
+
+    private fun isSearchId(n: AccessibilityNodeInfo): Boolean {
+        val id = n.viewIdResourceName?.lowercase() ?: return false
+        return "search" in id || "query" in id
+    }
+
+    /** An editable field that is Reddit's search box (and not, say, the comment box at the bottom). */
+    private fun isRedditSearchBox(n: AccessibilityNodeInfo, b: Rect, topBand: Int): Boolean {
+        if (isSearchId(n)) return true
+        if (n.hintText?.toString()?.contains("search", true) == true) return true
+        if (n.className?.toString()?.contains("Search", true) == true) return true
+        if (n.contentDescription?.toString()?.contains("search", true) == true) return true
+        redditSearchBox?.let { s -> if (kotlin.math.abs(s.top - b.top) <= 16 && kotlin.math.abs(s.left - b.left) <= 48) return true }
+        // Compose fields often have no id or hint: a one-line field in the top bar is the search box.
+        return b.bottom <= topBand && !n.isMultiLine
     }
 
     /** True when a web page (WebView / Chromium / Gecko content) is on screen. */
@@ -803,15 +947,16 @@ class ShieldAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Guard whenever protection is on and no unlock window is open (Strict Mode never opens one).
-     * Turning protection off takes the 1-day unlock, so uninstalling must not be an easier way out.
+     * Guard whenever protection is on (and always under Strict Mode). Turning protection off takes
+     * its own 1-day request, so uninstalling must not be an easier way out; a request used for some
+     * other change does not lift the guard.
      */
     private fun guardActive(now: Long): Boolean {
         val engine = applicationContext.container.engine
         val s = engine.settings() ?: return false
         if (now < settingsGraceUntil) return false
         if (engine.isStrictActive(now)) return true
-        return s.tamperGuard && s.protectionEnabled && now >= s.unlockedUntil
+        return s.tamperGuard && s.protectionEnabled
     }
 
     /**
@@ -1129,6 +1274,17 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val TAMPER_ROUND_WINDOW_MS = 4_000L
         private const val MAX_TAMPER_BACKS = 2
         private val REDDIT_NSFW_CUES = listOf("NSFW", "18+", "Mature content", "over 18")
+        private val REDDIT_POST_PAGE_CUES = listOf("Add a comment", "Join the conversation", "Reply")
+        private val REDDIT_RESULT_TABS = listOf("Communities", "People")
+        private val REDDIT_SEARCH_PLACEHOLDER = Regex("(?i)search( reddit| r/\\S+| in r/\\S+| comments| this community)?\\s*…?")
+        private const val REDDIT_BUSY_MS = 700L
+        private const val REDDIT_RECHECK_MS = 750L
+        /** Scroll-skips this close together count as one run; a run of [REDDIT_MAX_SKIPS] then goes back. */
+        private const val REDDIT_RESKIP_MS = 8_000L
+        private const val REDDIT_MAX_SKIPS = 2
+        private const val REDDIT_TAP_SETTLE_MS = 600L
+        private const val REDDIT_TAP_MS = 4_000L
+        private const val REDDIT_SEARCH_MAX_NODES = 500
         const val AUTO_LABEL = "Auto-detected: explicit page text"
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running

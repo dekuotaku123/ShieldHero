@@ -1,0 +1,102 @@
+package com.shieldhero.app.domain
+
+/**
+ * Pure decisions behind "Hide NSFW posts on Reddit" (no Android types, unit-tested on the JVM):
+ *  - which on-screen texts are Reddit's NSFW tag or its 18+ gate, without catching a post or
+ *    comment that merely talks about "nsfw";
+ *  - which Reddit search queries are explicit.
+ */
+object RedditGuard {
+
+    /** A text this short that contains the word NSFW is a tag or a tag line ("NSFW", "NSFW · Spoiler"). */
+    private const val SHORT_TAG = 40
+
+    /** Longest line in which a separated "NSFW" counts as the tag ("r/sub · 5h · NSFW"). */
+    private const val TAG_LINE = 160
+
+    /** Longest content description (a whole post card read aloud) in which an upper-case NSFW counts. */
+    private const val DESC_MAX = 400
+
+    private const val GATE_MAX = 200
+    private const val MAX_QUERY = 200
+
+    private val WORD = Regex("(?i)(?<![\\p{L}\\p{N}])nsfw(?![\\p{L}\\p{N}])")
+    private val UPPER = Regex("(?<![\\p{L}\\p{N}])NSFW(?![\\p{L}\\p{N}])")
+    private val SEPARATORS = Regex("[·•‧∙|,;\\n()\\[\\]]")
+    private val TAG_SEGMENTS = setOf(
+        "nsfw", "nsfw post", "nsfw content", "nsfw community", "marked nsfw", "marked as nsfw", "nsfw 18+", "18+ nsfw",
+    )
+    private val GATE_WORDS = Regex("(?i)(18\\+|over 18|mature content|adult content)")
+    private val GATE_CONTEXT = Regex("(?i)(communit|view|content|post)")
+
+    /** True when [text] (a node's text) is Reddit's NSFW tag, alone or inside a short tag line. */
+    fun isTag(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > TAG_LINE) return false
+        if (t.length <= SHORT_TAG && WORD.containsMatchIn(t)) return true
+        if (t.startsWith("NSFW ") || t.endsWith(" NSFW")) return true
+        return segmentTag(t)
+    }
+
+    /** True when a content description (often a whole post card read aloud) carries the NSFW tag. */
+    fun isDescTag(desc: String): Boolean {
+        val d = desc.trim()
+        if (d.isEmpty() || d.length > DESC_MAX) return false
+        return isTag(d) || UPPER.containsMatchIn(d) || segmentTag(d)
+    }
+
+    /** Reddit's "this community / post is 18+ / mature content" gate. */
+    fun isGate(text: String): Boolean {
+        val t = text.trim()
+        return t.isNotEmpty() && t.length <= GATE_MAX && GATE_WORDS.containsMatchIn(t) && GATE_CONTEXT.containsMatchIn(t)
+    }
+
+    /** True when a node with [text] and content description [desc] marks NSFW content. */
+    fun isMarker(text: String, desc: String): Boolean =
+        isTag(text) || isDescTag(desc) || isGate(text) || isGate(desc)
+
+    private fun segmentTag(s: String): Boolean =
+        s.split(SEPARATORS).any { seg -> seg.trim().trimEnd('.', ':').lowercase() in TAG_SEGMENTS }
+
+    // ---- Search ------------------------------------------------------------------------------
+
+    /**
+     * Explicit words of the page-text classifier that are too ambiguous to block a search on their own:
+     * a rooster, Philip K. Dick, "cum laude", everyday swearing, game difficulty modes, uncut films.
+     */
+    private val SEARCH_AMBIGUOUS = setOf(
+        "cock", "cocks", "dick", "dicks", "cum", "cumming", "fuck", "fucks", "fucking", "fucked",
+        "hardcore", "uncensored", "tentacle", "whore", "whores",
+    )
+
+    /** Words that are an explicit search on Reddit even though page text needs more than one of them. */
+    private val SEARCH_EXTRA = setOf("nude", "nudes", "gonewild", "r34", "nsfw")
+
+    /** Run-together names (subreddits, sites) found inside a query with spaces and punctuation removed. */
+    private val SEARCH_SUBSTRINGS = listOf(
+        "nsfw", "hentai", "gonewild", "rule34", "onlyfans", "pornhub", "xvideos", "xhamster", "xnxx", "brazzers", "chaturbate",
+    )
+
+    /** Short words that start ordinary words ("analysis", "futari", "Nudeln"): not blocked while still being typed. */
+    private val PREFIX_RISK = setOf("anal", "futa", "nude")
+
+    /**
+     * The explicit term in a Reddit search [query], or null when it is fine to search.
+     * [ignore]: the user's allowlisted words (lower case). [typing]: the query is still being typed in
+     * a focused box, so a word that may grow into an ordinary one is not judged until it is finished.
+     */
+    fun explicitSearchTerm(query: String, ignore: Set<String> = emptySet(), typing: Boolean = false): String? {
+        val q = query.take(MAX_QUERY)
+        if (q.isBlank()) return null
+        val tokens = AdultContentClassifier.tokenize(q)
+        val unfinished = if (typing && !q.last().isWhitespace()) tokens.lastOrNull() else null
+        val terms = AdultContentClassifier.strongTermsIn(q, ignore).filter { it !in SEARCH_AMBIGUOUS } +
+            tokens.filter { it in SEARCH_EXTRA && it !in ignore }
+        terms.firstOrNull { !(it == unfinished && it in PREFIX_RISK) }?.let { return it }
+        val compact = q.lowercase().filter { it.isLetterOrDigit() }
+        val allowedCompact = ignore.map { a -> a.lowercase().filter { it.isLetterOrDigit() } }.filter { it.isNotEmpty() }
+        return SEARCH_SUBSTRINGS.firstOrNull { s ->
+            compact.contains(s) && allowedCompact.none { a -> a.contains(s) && compact.contains(a) }
+        }
+    }
+}
