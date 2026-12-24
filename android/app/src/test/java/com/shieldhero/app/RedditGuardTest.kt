@@ -111,4 +111,35 @@ class RedditGuardTest {
         assertNull(RedditGuard.requiredSwitchState("Show mature content", maxLength = 10))
         assertNull(RedditGuard.requiredSwitchState("Show " + "x".repeat(60) + " mature content"))
     }
+
+    @Test fun safeSearchDropdownStateIsRead() {
+        assertEquals(false, RedditGuard.safeSearchShown("Safe Search Off"))
+        assertEquals(false, RedditGuard.safeSearchShown("Safe Search Off ⌃⌄"))
+        assertEquals(false, RedditGuard.safeSearchShown("Safe search: off, double tap to change"))
+        assertEquals(true, RedditGuard.safeSearchShown("Safe Search On"))
+        assertNull(RedditGuard.safeSearchShown("Safe search"))
+        assertNull(RedditGuard.safeSearchShown("Chloe surreal"))
+        assertNull(RedditGuard.safeSearchShown("Is safe search off by default? " + "x".repeat(80)))
+    }
+
+    @Test fun safeSearchMenuOnChoiceIsFound() {
+        assertTrue(RedditGuard.isSafeSearchOnOption("On"))
+        assertTrue(RedditGuard.isSafeSearchOnOption("Safe Search On"))
+        assertTrue(RedditGuard.isSafeSearchOnOption("On (recommended)"))
+        assertTrue(RedditGuard.isSafeSearchOnOption("Turn on safe search"))
+        assertFalse(RedditGuard.isSafeSearchOnOption("Off"))
+        assertFalse(RedditGuard.isSafeSearchOnOption("Only show communities"))
+        assertFalse(RedditGuard.isSafeSearchOnOption("Online"))
+    }
+
+    @Test fun overEighteenSwitchMustBeOff() {
+        assertEquals(false, RedditGuard.requiredSwitchState("I'm over 18"))
+        assertEquals(false, RedditGuard.requiredSwitchState("I am over eighteen and willing to view adult content"))
+    }
+
+    @Test fun mediaViewerTagIsAMarker() {
+        // The full-screen viewer shows "u/name · NSFW" under the picture.
+        assertTrue(RedditGuard.isMarker("u/DSCholly · NSFW", ""))
+        assertTrue(RedditGuard.isMarker("NSFW", ""))
+    }
 }

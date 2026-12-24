@@ -126,7 +126,7 @@ fun LazyListScope.protectionSection(
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             SwitchRow(
                 title = "Hide NSFW posts on Reddit",
-                subtitle = "In the Reddit app, keeps Safe search on and mature content off, scrolls past posts tagged NSFW, closes NSFW posts, videos and 18+ communities when opened, and blocks explicit searches.",
+                subtitle = "In the Reddit app and on reddit.com: keeps Safe Search on and mature content off, scrolls past posts tagged NSFW, closes NSFW posts, videos, search results and 18+ communities, and blocks explicit searches.",
                 checked = s.redditNsfwGuard,
                 onCheckedChange = { v -> if (v) gate.strengthen("reddit") { vm.setRedditNsfwGuard(true) } else gate.protect("Allow NSFW on Reddit", Undo("reddit")) { vm.setRedditNsfwGuard(false) } },
                 icon = Icons.Rounded.VideoLibrary,

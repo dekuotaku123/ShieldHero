@@ -62,4 +62,13 @@ class SafeSearchTest {
         assertEquals("10.0.2.2", m.rootDomain("http://10.0.2.2:8765/comics.html"))
         assertEquals("fsicomics.com", m.rootDomain("https://www.fsicomics.com/all-porn-comics/"))
     }
+
+    @Test fun redditSearchKeepsNsfwResultsOut() {
+        assertEquals("https://www.reddit.com/search/?q=chloe&include_over_18=off", SafeSearch.enforcedUrl("https://www.reddit.com/search/?q=chloe"))
+        assertEquals("https://www.reddit.com/search/?q=x&include_over_18=off", SafeSearch.enforcedUrl("https://www.reddit.com/search/?q=x&include_over_18=on"))
+        assertEquals("https://reddit.com/r/pics/search?q=x&include_over_18=off", SafeSearch.enforcedUrl("reddit.com/r/pics/search?q=x"))
+        assertNull(SafeSearch.enforcedUrl("https://www.reddit.com/search/?q=x&include_over_18=off"))
+        assertNull(SafeSearch.enforcedUrl("https://www.reddit.com/r/searchandrescue/"))
+        assertNull(SafeSearch.enforcedUrl("https://www.reddit.com/r/pics/comments/abc/search_party/"))
+    }
 }

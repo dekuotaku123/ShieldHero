@@ -67,10 +67,30 @@ object RedditGuard {
     // A setting's label starts with its verb; a post title that merely contains these words is not judged.
     private val SAFE_SEARCH = Regex("(?i)^safe\\s?search\\b")
     private val BLUR = Regex("(?i)^blur\\b.{0,40}$ADULT")
-    private val SHOW = Regex("(?i)^(show|see|view|allow|display|include)\\b.{0,40}$ADULT")
+    private val SHOW = Regex("(?i)^(show|see|view|allow|display|include|i\\s?(am|'m|’m)\\s?over)\\b.{0,40}$ADULT")
+    private val OVER_18 = Regex("(?i)^i\\s?(am|'m|’m)\\s?over\\s?(18|eighteen)\\b")
 
-    /** Text cues that find the labels of these switches on screen (case-insensitive substrings). */
-    val SWITCH_CUES = listOf("Safe search", "Safesearch", "mature", "NSFW", "over 18")
+    // ---- Search's Safe Search dropdown ("Safe Search Off ⌃⌄") --------------------------------
+
+    private val SAFE_SEARCH_SHOWN = Regex("(?i)^safe\\s?search\\s*[:·•\\-]?\\s*(on|off)\\b")
+    private val SAFE_SEARCH_ON_OPTION = Regex("(?i)^(safe\\s?search\\s*[:·•\\-]?\\s*)?(on|turn\\s?on|turn\\s?on\\s?safe\\s?search|enabled?)\\b")
+
+    /**
+     * What a search screen's Safe Search control shows: false for "Safe Search Off", true for
+     * "Safe Search On", null when [text] is not that control. Tolerates a trailing arrow or hint.
+     */
+    fun safeSearchShown(text: String): Boolean? {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > 80) return null
+        val m = SAFE_SEARCH_SHOWN.find(t) ?: return null
+        return m.groupValues[1].equals("on", ignoreCase = true)
+    }
+
+    /** The "On" choice in the menu that the Safe Search control opens. */
+    fun isSafeSearchOnOption(text: String): Boolean {
+        val t = text.trim()
+        return t.isNotEmpty() && t.length <= 60 && SAFE_SEARCH_ON_OPTION.containsMatchIn(t)
+    }
 
     /**
      * The state a Reddit switch labelled [label] must be in, or null when ShieldHero leaves it alone:
@@ -83,7 +103,7 @@ object RedditGuard {
         return when {
             SAFE_SEARCH.containsMatchIn(t) -> true
             BLUR.containsMatchIn(t) -> true
-            SHOW.containsMatchIn(t) -> false
+            OVER_18.containsMatchIn(t) || SHOW.containsMatchIn(t) -> false
             else -> null
         }
     }

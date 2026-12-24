@@ -569,6 +569,8 @@ object SafeSearch {
     const val BING_STRICT_IP = "204.79.197.220"
 
     private val GOOGLE_HOST = Regex("^(www\\.)?google\\.[a-z]{2,3}(\\.[a-z]{2})?$")
+    /** A Reddit search page: /search, /r/<sub>/search or /user/<name>/search, with or without a trailing slash. */
+    private val REDDIT_SEARCH = Regex("reddit\\.com/((r|u|user)/[^/?#]+/)?search(\\.json)?/?([?#]|$)")
 
     fun enforcedUrl(url: String): String? {
         val host = DomainNormalizer.host(url) ?: return null
@@ -579,6 +581,8 @@ object SafeSearch {
             (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) && lower.contains("q=") -> "kp" to "1"
             host.endsWith("search.yahoo.com") -> "vm" to "r"
             host == "search.brave.com" && (lower.contains("/search") || lower.contains("/images") || lower.contains("/videos")) -> "safesearch" to "strict"
+            // Reddit leaves NSFW results out of search unless the search asks with include_over_18=on.
+            (host == "reddit.com" || host.endsWith(".reddit.com")) && REDDIT_SEARCH.containsMatchIn(lower) -> "include_over_18" to "off"
             else -> return null
         }
         val full = if (lower.startsWith("http")) url else "https://$url"
