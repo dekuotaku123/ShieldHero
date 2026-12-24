@@ -18,7 +18,7 @@
 <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
 <img alt="C#" src="https://img.shields.io/badge/C%23-.NET%20Framework-512BD4?style=flat-square&logo=dotnet&logoColor=white">
 <img alt="Python" src="https://img.shields.io/badge/Python-stdlib%20only-3776AB?style=flat-square&logo=python&logoColor=white">
-<img alt="Privacy" src="https://img.shields.io/badge/data%20sent%20anywhere-none-FF6B6B?style=flat-square">
+<img alt="Privacy" src="https://img.shields.io/badge/tracking-none-FF6B6B?style=flat-square">
 </p>
 
 <a href="../../releases"><img alt="Download for Android" src="https://img.shields.io/badge/⬇%20Download-Android%20APK-3DDC84?style=for-the-badge"></a>
@@ -69,8 +69,10 @@
 - 🔒 SafeSearch always on
 - 🎬 Blocks Shorts, Reels and other short-video feeds
 - ⏱️ Focus sessions, schedules and daily app limits
-- 🤝 Accountability partners and Strict Mode
+- 🟠 Reddit NSFW guard, in the app and the browser
+- 🔒 Strict Mode: a fixed 48-hour lock
 - 🔄 **Updates itself** from GitHub Releases
+- 📦 [Installer](https://dekuotaku123.github.io/ShieldHero/#installer) for Android 13 and newer
 
 👉 [Android guide](android/README.md)
 
@@ -141,8 +143,8 @@ Each layer catches what the one before it misses. Removing any of them on impuls
 
 | | Protection | What it does |
 |:---:|---|---|
-| ⌨️ | **Typed challenge** | Pausing, turning off or loosening a rule means typing 5–10 lines by hand. No pasting. |
-| 🔒 | **Strict Mode** *(Android)* | Cooldowns, timed commitments or a partner's code before anything gets weaker. |
+| ⌨️ | **Typed challenge** | Pausing, turning off or loosening a rule means typing a long text by hand, with no pasting: 200+ words and then a 24-hour wait on Android, 5–10 lines on Windows and Linux. |
+| 🔒 | **Strict Mode** *(Android)* | A fixed 48-hour lock that nothing ends early. The typed text and 24-hour wait still apply afterwards. |
 | 🕵️ | **Tamper guard** | Screens that would stop, uninstall or clear ShieldHero are covered and closed. |
 | 🔁 | **Self-repair** | DNS, hosts file, policies and services are put back within seconds if changed. |
 | 🚪 | **Browser control** | Incognito is off, and a browser without the ShieldHero extension is closed. |

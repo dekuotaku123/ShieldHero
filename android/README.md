@@ -1,8 +1,10 @@
 # ShieldHero
 
-An Android app that blocks adult content, distracting apps and short-video feeds, and makes the block hard to undo on impulse. Everything runs on the phone: nothing is sent to a server, and there are no ads, accounts or paid features.
+An Android app that blocks adult content, distracting apps and short-video feeds, and makes the block hard to undo on impulse. All filtering runs on the phone, with no ads, accounts or tracking. It connects out only for updates and shared lists from GitHub, and for DNS lookups if you turn on the DNS filter.
 
 **Download:** grab the latest APK from [Releases](../../releases) and install it (allow "Install unknown apps" for your browser or file manager). Updates install over the previous version and keep your settings. ShieldHero then updates itself in the background, without being opened (Android 12 and newer, once it may install apps; older versions download the update and ask for one tap).
+
+**Android 13 or newer:** use the ShieldHero Installer from the newest `installer-v*` release (see [ShieldHero Installer](#shieldhero-installer)).
 
 Requires Android 8.0 (API 26) or newer. Tested on an Android 17 emulator and written with older Xiaomi/MIUI phones in mind.
 
@@ -16,12 +18,12 @@ Requires Android 8.0 (API 26) or newer. Tested on an Android 17 emulator and wri
 - **SafeSearch, always on**, for Google, Bing, DuckDuckGo, Yahoo and Brave Search. With the DNS filter on, Google and Bing are also forced into safe mode at network level.
 - **Gentle escape**: on a blocked page ShieldHero goes back two pages, checks again, and lands on google.com instead of throwing you to the home screen.
 - **Browsers it can't read are blocked.** Supported: Brave, Chrome, Firefox, Firefox Focus, Edge, Samsung Internet, Opera, Opera Mini, Vivaldi, Kiwi, DuckDuckGo and Mi Browser. Any other browser is blocked, and so is a supported one whose address bar can't be read (for example after an update).
-- **Optional DNS filter**: a local VPN that blocks domains in every app. No traffic leaves the phone through it.
+- **Optional DNS filter**: a local VPN that blocks domains in every app. Allowed lookups go to the family resolver you choose (Cloudflare 1.1.1.3 by default); other traffic does not pass through it.
 
 ### Apps and feeds
 - Block apps outright or give them a daily time limit.
 - Block short-video feeds inside apps (YouTube Shorts, Instagram and Facebook Reels, Snapchat Spotlight, X video, TikTok), plus custom view-id rules.
-- **Reddit NSFW guard**: skips posts tagged NSFW and backs out of NSFW posts, videos and 18+ communities in the Reddit app.
+- **Reddit NSFW guard**: skips posts tagged NSFW and backs out of NSFW posts, videos, search results and 18+ communities. It keeps Safe Search and "Blur mature images" on and "Show mature content" off, blocks explicit searches, and covers reddit.com in browsers.
 - **Safe apps**: apps that are never filtered. A new safe app only takes effect after a 2-day cooldown, or immediately with an accountability partner's code.
 
 ### Keywords
@@ -38,8 +40,9 @@ Requires Android 8.0 (API 26) or newer. Tested on an Android 17 emulator and wri
 
 | Protection | What it does |
 |---|---|
-| **Strict Mode** | Changes that weaken protection need an unlock first: a cooldown delay, a timed commitment (up to 2 days), a typing challenge of 5–8 lines, or PIN/biometric. |
-| **Accountability partners** | A partner's one-time code can be required to weaken protection, with an emergency cooldown (up to 2 days) as a fallback. |
+| **Strict Mode** | A fixed 48-hour lock that nothing ends early. The normal unlock rules apply after it. |
+| **Unlock requests** | While protection is on, each change that weakens it needs its own request: type 200+ words by hand, wait 24 hours, then make that one change within 24 hours. |
+| **Accountability partners** | A partner's one-time code approves a new safe app at once instead of after 2 days. It does not shorten any other wait. |
 | **Uninstall protection** | Device administrator, so ShieldHero can't be uninstalled until it is turned off. |
 | **Settings tamper guard** | While Strict Mode is on, or protection and uninstall protection are both on, screens that would switch ShieldHero off are covered instantly and closed. This includes App info, Force stop, Uninstall, Clear data, the accessibility switch and device-admin removal. Granting a missing permission is never blocked. |
 | **Permission watchdog** | If accessibility, notifications, the VPN, autostart or another permission is turned off, a high-priority notification appears within seconds with a one-tap fix. It is also re-checked every 15 minutes and after a restart. |
@@ -72,7 +75,7 @@ The first launch walks through the permissions:
 
 - All filtering, page scanning and statistics happen on the device.
 - The app has no analytics, no ads and no account.
-- The DNS filter is a local VPN that answers DNS on the phone. It does not route your traffic anywhere.
+- The DNS filter is a local VPN that answers DNS on the phone. It forwards allowed DNS lookups to the family resolver you choose; your other traffic does not go through it.
 - Backups are plain JSON files you export and import yourself.
 
 ---
@@ -106,6 +109,27 @@ keyPassword=...
 ```
 
 Without `signing/keystore.properties` the release APK is built unsigned.
+
+### ShieldHero Installer
+
+`installer/` is a small separate app (`com.shieldhero.installer`) that carries the signed ShieldHero APK and installs it through Android's `PackageInstaller` session API. It does not disable any Android protection: Android still asks to confirm the install, and the user still turns on Accessibility personally. 
+
+Android 13+ refuses Accessibility to an app opened from a downloaded file. Emulator results for 1.5.7:
+
+| | Plain APK (Files app) | Installer |
+|---|---|---|
+| Android 13 | Refused: "Restricted setting" | Accessibility can be turned on directly |
+| Android 17 | Refused: "App was denied access" | Still refused until allowed |
+
+Where it is refused: try once, then App info → ⋮ → **Allow restricted settings**. Android 14–16 have not been tested.
+
+```sh
+./gradlew :installer:assembleRelease      # signed with the same key as ShieldHero
+```
+
+The finished file is kept as `release/ShieldHero-Installer-<version>.apk`.
+
+**Release it under its own tag,** `installer-v<version>`, and not as "Latest" (`gh release create ... --latest=false`). Never attach it to a `v*` release: the in-app updater takes the first `.apk` of a `v*` release, and would reject the installer as "not ShieldHero".
 
 ### Project layout
 

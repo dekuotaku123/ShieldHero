@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ShieldHero"
 include(":app")
+include(":installer")

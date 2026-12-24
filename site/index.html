@@ -65,7 +65,7 @@
         </a>
         <a class="btn white big" href="#how">How it works</a>
       </div>
-      <p class="alt">Windows and Linux: <a href="#soon">coming soon</a></p>
+      <p class="alt"><span class="installer-only" hidden>Android 13 or newer: <a href="#installer">use the Installer</a><br></span>Windows and Linux: <a href="#soon">coming soon</a></p>
       <div class="row trust">
         <span class="pill green"><svg class="icon"><use href="#i-check"/></svg>No account needed</span>
         <span class="pill yellow"><svg class="icon"><use href="#i-eye"/></svg>No ads, no analytics</span>
@@ -116,11 +116,23 @@
         <div class="card">
           <h3>Install in 4 steps</h3>
           <ol class="steps">
-            <li>Download the APK below on your phone.</li>
+            <li>Download the APK below on your phone.<span class="installer-only" hidden> <b>On Android 13 or newer, use the <a href="#installer">ShieldHero Installer</a> instead.</b></span></li>
             <li>When Android asks, allow <b>Install unknown apps</b> for your browser or file manager. This is normal for any app that isn't from the Play Store.</li>
             <li>Open ShieldHero and follow the setup. It explains each permission before asking (see <a href="#permissions">what each one is for</a>).</li>
-            <li>On Android 13 and newer, if the Accessibility switch is greyed out: <b>Settings › Apps › ShieldHero › ⋮ › Allow restricted settings</b>, then try again.</li>
+            <li>If Android refuses Accessibility (“Restricted setting” or “App was denied access”), it takes one more step: <a href="#restricted">how to allow it</a>.</li>
           </ol>
+        </div>
+        <div class="card" id="restricted">
+          <span class="pill pink">Android 13 and newer</span>
+          <h3 style="margin:14px 0 8px">“Restricted setting” or “App was denied access”?</h3>
+          <p>Android shows this when an app from outside a store asks for Accessibility. ShieldHero can't work without that permission, and only you can allow it:</p>
+          <ol class="steps">
+            <li>Try to turn ShieldHero on in Accessibility once, then close the message. The option in step 3 only appears after Android has refused.</li>
+            <li>Open <b>Settings › Apps › ShieldHero</b> (App info).</li>
+            <li>Tap <b>⋮</b> at the top right, then <b>Allow restricted settings</b>. Android may ask for your screen lock.</li>
+            <li>Go back to Accessibility and turn ShieldHero on.</li>
+          </ol>
+          <p class="muted" style="margin:0;font-size:15px">Tested on Android 13 and Android 17. The wording can differ between phone makers.</p>
         </div>
       </div>
       <div class="grid" style="gap:22px">
@@ -140,8 +152,24 @@
           <div class="hash"><span>009ae85da580aa496d3b41608f369ba90daf85186875c3aaa986c55604697da1</span><button class="copy" type="button" data-text="009ae85da580aa496d3b41608f369ba90daf85186875c3aaa986c55604697da1">Copy</button></div>
           <p class="muted" style="font-size:14px;margin:10px 0 0">Every ShieldHero release is signed with this certificate. Updates only install if it matches.</p>
         </div>
+        <div class="card dl" id="installer" data-dl="installer" style="background:var(--paper)" hidden>
+          <span class="tag">Android 13 or newer</span>
+          <h3 style="margin-top:14px">ShieldHero Installer</h3>
+          <p>A small app that contains the ShieldHero APK above and installs it for you. Android 13 and newer refuse Accessibility to an app opened from a downloaded file. In our tests on Android 13, installing this way avoided that; on Android 17 you still have to <a href="#restricted">allow it once</a>.</p>
+          <p>Android still asks you to confirm the install, and you still turn on Accessibility yourself. You can remove the installer afterwards.</p>
+          <dl class="meta">
+            <dt>Version</dt><dd class="v-version">latest</dd>
+            <dt>Released</dt><dd class="v-date">–</dd>
+            <dt>Size</dt><dd class="v-size">–</dd>
+            <dt>File</dt><dd class="v-file mono">ShieldHero-Installer.apk</dd>
+          </dl>
+          <a class="btn white v-link" href="downloads/ShieldHero-Installer.apk" download><svg class="icon"><use href="#i-down"/></svg>Download installer</a>
+          <p style="margin:18px 0 6px;font-weight:800">SHA-256 checksum</p>
+          <div class="hash"><span class="v-hash">…</span><button class="copy" type="button">Copy</button></div>
+          <p class="muted" style="font-size:14px;margin:10px 0 0">Signed with the same certificate as ShieldHero.</p>
+        </div>
         <div class="warnbox"><b>Why your phone may warn you.</b> ShieldHero isn't on the Play Store, so Android asks before installing it, and Google Play Protect may warn about an app that uses Accessibility, device administrator and a VPN. Those are exactly the tools a blocker needs to see which site is open and to stop itself being removed on impulse. <a href="#permissions">See why each one is needed</a>.</div>
-        <div class="infobox"><b>Updates.</b> The app checks the project's releases for a new version every 6 hours and asks before installing it. It only installs an update signed with the same certificate as the app you already have.</div>
+        <div class="infobox"><b>Updates.</b> ShieldHero checks the project's releases every 6 hours. On Android 12 and newer it can install the new version by itself in the background, once you allow it to install apps; on older versions a notification asks for one tap. It only installs an update signed with the same certificate as the app you already have.</div>
       </div>
     </div>
 
@@ -171,7 +199,7 @@
           <p>Adult sites are blocked by a built-in list of 919 sites, with <code>.xxx</code>, <code>.porn</code> and similar endings blocked outright. The optional DNS filter, a local VPN on your phone, also sends lookups to a family DNS resolver (Cloudflare 1.1.1.3 by default).</p></div></div>
       <div class="layer"><div class="num" style="background:var(--teal)">2</div>
         <div class="card"><h3><svg class="icon" style="vertical-align:-4px"><use href="#i-browser"/></svg> Search and browser rules</h3>
-          <p>SafeSearch is forced on Google, Bing and DuckDuckGo, with no switch to turn it off. Browsers ShieldHero can't filter are blocked, including copies hidden in Dual apps or a work profile.</p></div></div>
+          <p>SafeSearch is forced on Google, Bing, DuckDuckGo, Yahoo and Brave Search, with no switch to turn it off. Browsers ShieldHero can't filter are blocked, including copies hidden in Dual apps or a work profile.</p></div></div>
       <div class="layer"><div class="num" style="background:var(--purple)">3</div>
         <div class="card"><h3><svg class="icon" style="vertical-align:-4px"><use href="#i-search"/></svg> Page, word, app and feed checks</h3>
           <p>Addresses, searches and page text are checked for adult words. Short-video feeds such as Reels and Shorts can be blocked, and apps can be blocked outright or given a daily time limit.</p></div></div>
@@ -189,20 +217,26 @@
     <div class="section-head">
       <span class="kicker">Features</span>
       <h2>Everything, free</h2>
-      <p>There is no paid version and nothing locked behind a subscription.</p>
+      <p>Every feature on this page is free, with no subscription.</p>
     </div>
     <div class="grid g3">
       <div class="card feature"><div class="tile" style="background:var(--red)"><svg><use href="#i-shield"/></svg></div><h3>Adult sites blocked</h3><p>A built-in list plus an optional family DNS filter, with <code>.xxx</code>, <code>.porn</code> and similar endings blocked outright.</p></div>
-      <div class="card feature"><div class="tile" style="background:var(--yellow)"><svg><use href="#i-search"/></svg></div><h3>SafeSearch forced</h3><p>Google, Bing and DuckDuckGo searches always use SafeSearch. There is no switch to turn it off.</p></div>
-      <div class="card feature"><div class="tile" style="background:var(--teal)"><svg><use href="#i-video"/></svg></div><h3>Short-video feeds</h3><p>YouTube Shorts, Instagram and Facebook Reels, Snapchat Spotlight and TikTok.</p></div>
-      <div class="card feature"><div class="tile" style="background:var(--pink)"><svg><use href="#i-timer"/></svg></div><h3>Scroll limit</h3><p>A daily time allowance per app, for example 30 minutes of Instagram. When it's used up, the app is blocked until midnight.</p><div class="plats"><span>New in 1.4.8</span></div></div>
-      <div class="card feature"><div class="tile" style="background:var(--blue)"><svg><use href="#i-clone"/></svg></div><h3>App, website and copies</h3><p>A rule on an app also covers its website and other versions of the app: Instagram also means instagram.com, Instagram Lite and modded copies. Time on all of them comes out of one shared allowance.</p><div class="plats"><span>New in 1.4.9</span></div></div>
-      <div class="card feature"><div class="tile" style="background:var(--green)"><svg><use href="#i-chat"/></svg></div><h3>Chats don't count</h3><p>An optional setting for Instagram: only time in the feed and Reels uses up your limit, not time spent in chats.</p><div class="plats"><span>New in 1.4.9</span></div></div>
-      <div class="card feature"><div class="tile" style="background:var(--orange)"><svg><use href="#i-lock"/></svg></div><h3>Blocked means blocked</h3><p>A blocked app can't be reopened by tapping it again and again.</p><div class="plats"><span>New in 1.4.8</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--yellow)"><svg><use href="#i-search"/></svg></div><h3>SafeSearch forced</h3><p>Google, Bing, DuckDuckGo, Yahoo and Brave searches always use SafeSearch. There is no switch to turn it off.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--teal)"><svg><use href="#i-video"/></svg></div><h3>Short-video feeds</h3><p>YouTube Shorts, Instagram and Facebook Reels, Snapchat Spotlight, the X video feed and TikTok.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--orange)"><svg><use href="#i-eye"/></svg></div><h3>Reddit without the NSFW</h3><p>Keeps Safe search on in the Reddit app, closes NSFW posts, videos and search results, and does the same for reddit.com in your browser.</p><div class="plats"><span>New in 1.5.5</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--pink)"><svg><use href="#i-timer"/></svg></div><h3>Scroll limit</h3><p>A daily time allowance per app, for example 30 minutes of Instagram. When it's used up, the app is blocked until midnight, and tapping it again and again won't reopen it.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--blue)"><svg><use href="#i-clone"/></svg></div><h3>App, website and copies</h3><p>A rule on an app also covers its website and other versions of the app: Instagram also means instagram.com, Instagram Lite and modded copies. Time on all of them comes out of one shared allowance.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--green)"><svg><use href="#i-chat"/></svg></div><h3>Chats don't count</h3><p>An optional setting for Instagram: only time in the feed and Reels uses up your limit, not time spent in chats.</p></div>
       <div class="card feature"><div class="tile" style="background:var(--purple)"><svg><use href="#i-browser"/></svg></div><h3>No way around through another browser</h3><p>Browsers that could skip the filter are blocked when they open, including copies hidden in Dual apps or a work profile.</p></div>
       <div class="card feature"><div class="tile" style="background:var(--teal)"><svg><use href="#i-eye"/></svg></div><h3>Words and page text</h3><p>Adult words in addresses, searches and page text are caught, so adult sites that aren't on any list are blocked too.</p></div>
       <div class="card feature"><div class="tile" style="background:var(--yellow)"><svg><use href="#i-list"/></svg></div><h3>Your own lists</h3><p>Add sites, apps and words. A shared blocklist and whitelist on GitHub are checked every few hours (<a href="#lists">how</a>).</p></div>
-      <div class="card feature"><div class="tile" style="background:var(--red)"><svg><use href="#i-check"/></svg></div><h3>10-minute undo</h3><p>Made a mistake? For 10 minutes after making protection stronger, such as adding an app to the blocklist, you can undo exactly that change without the unlock. Not while Strict Mode is on.</p><div class="plats"><span>New in 1.5.0</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--red)"><svg><use href="#i-check"/></svg></div><h3>10-minute undo</h3><p>Made a mistake? For 10 minutes after making protection stronger, such as adding an app to the blocklist, you can undo exactly that change without the unlock. Not while Strict Mode is on.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--blue)"><svg><use href="#i-down"/></svg></div><h3>Updates itself</h3><p>On Android 12 and newer, new versions can install in the background without opening the app. Older versions ask for one tap.</p><div class="plats"><span>New in 1.5.7</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--green)"><svg><use href="#i-lock"/></svg></div><h3>One request, one change</h3><p>While protection is on, each change that weakens it needs its own unlock request, usable once and only for that change. You can see the countdown and cancel it.</p><div class="plats"><span>New in 1.5.3</span></div></div>
+      <div class="card feature"><div class="tile" style="background:var(--purple)"><svg><use href="#i-list"/></svg></div><h3>More than porn</h3><p>Optional categories block social media, video, gambling, dating and games.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--teal)"><svg><use href="#i-check"/></svg></div><h3>Safe apps</h3><p>Mark apps that should never be filtered. A new one takes effect after 2 days, or at once with a code from a partner you chose.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--yellow)"><svg><use href="#i-shield"/></svg></div><h3>Warns you if it stops</h3><p>If a permission it needs is switched off, a notification offers a one-tap fix. It checks again every 15 minutes and after a restart.</p></div>
+      <div class="card feature"><div class="tile" style="background:var(--pink)"><svg><use href="#i-lock"/></svg></div><h3>App lock and backup</h3><p>Lock the app itself with a PIN or fingerprint, and save your settings to a file you keep.</p></div>
       <div class="card feature"><div class="tile" style="background:var(--stone)"><svg><use href="#i-chart"/></svg></div><h3>Focus, streaks and insights</h3><p>Focus sessions, schedules and blocking profiles, plus a clean-day streak, milestones, what got blocked and a private journal. All stored only on your phone.</p></div>
     </div>
   </div>
@@ -222,7 +256,7 @@
         <table class="table">
           <tr><th>Mode</th><th>To turn protection off or uninstall</th></tr>
           <tr><td>Normal</td><td>Type a random text of 200+ words by hand (pasting is refused), then <b>wait 24 hours</b>. You then have 24 hours to make the change.</td></tr>
-          <tr><td>Strict Mode</td><td>A fixed <b>48-hour lock</b> that nothing can end early.</td></tr>
+          <tr><td>Strict Mode</td><td>A fixed <b>48-hour lock</b> that nothing can end early. After it ends, the Normal rules above apply.</td></tr>
         </table>
       </div>
       <div class="card lock-demo">
@@ -244,21 +278,21 @@
   <div class="wrap">
     <div class="section-head">
       <span class="kicker">Privacy</span>
-      <h2>Nothing about you leaves your phone</h2>
-      <p>No browsing history, no list of what was blocked, no statistics, no settings and no identifiers are ever sent anywhere. There is no account, and no ad, analytics or crash-reporting code in the app. Here is every connection the app does make, so you can judge for yourself:</p>
+      <h2>Nothing is collected about you</h2>
+      <p>What was blocked, your statistics and your settings are never sent anywhere. The one thing that does leave the phone is DNS lookups, and only if you turn on the optional DNS filter. There is no account, and no ad, analytics or crash-reporting code in the app. Here is every connection the app does make, so you can judge for yourself:</p>
     </div>
     <div class="tablewrap">
       <table class="table">
         <tr><th>Connection</th><th>What and why</th></tr>
         <tr><td>Family DNS resolver</td><td>Only with the optional DNS filter on: your phone's DNS lookups (the names of sites you open) go to a family filter, <b>Cloudflare 1.1.1.3</b> by default, or CleanBrowsing, AdGuard Family or OpenDNS FamilyShield if you pick one. That's how the filter works; it's the same as any DNS server your internet provider gives you.</td></tr>
         <tr><td>GitHub: shared lists</td><td>Every 3 hours the app downloads the shared <code>blocklist.txt</code> and <code>whitelist.txt</code> from the project's GitHub (only if they changed). Nothing is sent except a normal web request with the app's version.</td></tr>
-        <tr><td>GitHub: updates</td><td>Every 6 hours the app asks GitHub whether there is a newer release, and downloads it only when you tap Update.</td></tr>
+        <tr><td>GitHub: updates</td><td>Every 6 hours the app asks GitHub whether there is a newer release, and downloads it if there is. Nothing is sent except a normal web request with the app's version.</td></tr>
         <tr><td>Google Play services: fonts</td><td>The app's fonts are downloadable Google Fonts, fetched by Play services on your phone.</td></tr>
       </table>
     </div>
     <div class="grid g2" style="margin-top:30px">
       <div class="card"><h3>Stored only on your phone</h3><ul class="ticks"><li>Your settings, sites, apps and words</li><li>What got blocked and when (kept for 400 days, and you can clear it)</li><li>Streaks, focus sessions and your journal</li></ul></div>
-      <div class="card"><h3>Never collected</h3><ul class="ticks no"><li>Your browsing history or the pages you visit</li><li>Your messages, photos or what's on your screen</li><li>Your name, email, phone number or any account</li><li>Usage statistics, crash reports or advertising IDs</li></ul></div>
+      <div class="card"><h3>Never collected</h3><ul class="ticks no"><li>The pages you visit</li><li>Your messages, photos or what's on your screen</li><li>Your name, email, phone number or any account</li><li>Usage statistics, crash reports or advertising IDs</li></ul></div>
     </div>
   </div>
 </section>
@@ -275,7 +309,7 @@
     <div class="tablewrap">
       <table class="table">
         <tr><th>Permission</th><th>Why ShieldHero needs it</th></tr>
-        <tr><td>Accessibility service</td><td>Reads the address bar of your browser and the text on screen to spot adult sites, words and feeds, and covers the screens used to remove ShieldHero while protection is on. It reads, but cannot tap or type for you. Nothing it reads leaves the phone.</td></tr>
+        <tr><td>Accessibility service</td><td>Reads the address bar of your browser and the text on screen to spot adult sites, words and feeds, and covers the screens used to remove ShieldHero while protection is on. It acts only to enforce blocking: going back or to the home screen, skipping NSFW Reddit posts, switching Reddit's safety settings back on and clearing an explicit Reddit search. Nothing it reads leaves the phone.</td></tr>
         <tr><td>Display over other apps</td><td>Shows the block screen on top of the app or site that was blocked.</td></tr>
         <tr><td>Device administrator</td><td>Used only so Android refuses to uninstall ShieldHero while protection is on. It requests <b>no</b> admin policies: it can't wipe, lock or watch your phone.</td></tr>
         <tr><td>VPN (optional)</td><td>A local VPN on your phone for the DNS filter. Only DNS lookups go through it; your traffic doesn't go to any VPN server.</td></tr>
@@ -283,7 +317,7 @@
         <tr><td>Notifications</td><td>The focus timer, alerts when a permission is lost, and the update notice.</td></tr>
         <tr><td>Ignore battery optimisation, start at boot</td><td>Keeps protection running after a restart and stops the system killing it.</td></tr>
         <tr><td>See installed apps</td><td>The app picker, and finding browsers (including cloned ones) to filter.</td></tr>
-        <tr><td>Install apps</td><td>Only to install ShieldHero's own update after you tap Update.</td></tr>
+        <tr><td>Install apps</td><td>Only to install ShieldHero's own updates. On Android 12 and newer they can then install without a tap.</td></tr>
         <tr><td>Internet</td><td>The shared lists, update checks and forwarding DNS lookups to the family filter.</td></tr>
         <tr><td>Biometrics (optional)</td><td>Locking the app with your fingerprint or face.</td></tr>
       </table>
@@ -302,7 +336,7 @@
         <li>New blocked sites apply at the next check.</li>
         <li>New whitelist entries wait <b>24 hours</b>, timed by GitHub's clock, so changing the time on your phone can't skip it.</li>
         <li>Sites on the built-in adult list can never be whitelisted.</li>
-        <li>Whitelisting only stops a page's <i>name</i> from triggering the word rules (so r/EarthPorn, r/FoodPorn and r/NoFap open). NSFW posts and images inside are still blocked.</li>
+        <li>Whitelisting only stops a page's <i>name</i> from triggering the word rules (so r/EarthPorn, r/FoodPorn and r/NoFap open). Posts tagged NSFW inside are still blocked.</li>
       </ul>
     </div>
     <div class="card" style="background:var(--yellow)">
@@ -320,7 +354,7 @@
     <div class="section-head">
       <span class="kicker">Verify</span>
       <h2>Check your download</h2>
-      <p>Compare the SHA-256 checksum of the APK you downloaded with the one shown above. If they match, you have exactly the published file. A plain list is in <a href="downloads/SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>
+      <p>Compare the SHA-256 checksum of the file you downloaded with the one shown above. If they match, you have exactly the published file. A plain list is in <a href="downloads/SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>
     </div>
     <div class="grid g3">
       <div class="card"><h3>💻 On a Windows PC</h3><p>In PowerShell, in the folder with the APK:</p><div class="hash"><span>Get-FileHash .\ShieldHero*.apk</span></div></div>
@@ -347,7 +381,7 @@
       <li>Someone determined, with full control of the phone, can still remove it: Safe Mode, recovery mode or a factory reset.</li>
       <li>The private space on Android 15 and MIUI's Second space are invisible to it.</li>
       <li>Only supported browsers are filtered; others are blocked.</li>
-      <li>Hotel and airport Wi-Fi login pages may need a short pause.</li>
+      <li>Hotel and airport Wi-Fi login pages may not open while the DNS filter is on, and pausing protection needs the usual unlock and wait.</li>
     </ul>
   </div>
 </section>
@@ -359,12 +393,15 @@
       <span class="kicker">FAQ</span>
       <h2>Questions</h2>
     </div>
-    <details><summary>Is it really free? What's the catch?</summary><div class="body"><p>It's free, with no ads, no paid tier and no data collection. It was built by one developer who wanted a blocker that actually holds up, and it's shared as-is. The only thing it asks of you is patience with the lock.</p></div></details>
+    <details><summary>Is it really free? What's the catch?</summary><div class="body"><p>It's free, with no ads and no data collection. It was built by one developer who wanted a blocker that actually holds up, and it's shared as-is. The only thing it asks of you is patience with the lock.</p></div></details>
+    <details><summary>Which file do I need: the APK or the Installer?</summary><div class="body"><p>On Android 12 or older, the APK. On Android 13 or newer, the <a href="#download">ShieldHero Installer</a>: it contains the same app and, depending on your Android version, saves you the “Restricted setting” step. Both give you the same ShieldHero, and later updates work the same way.</p></div></details>
+    <details><summary>Android says “Restricted setting” or “App was denied access”</summary><div class="body"><p>Android does this to apps from outside a store that ask for Accessibility. You can allow it for ShieldHero in App info: <a href="#restricted">see the steps</a>.</p></div></details>
+    <details><summary>Google Play Protect says “App scan recommended”</summary><div class="body"><p>Play Protect shows this for apps it hasn't seen before. You can let it scan the app, or tap <b>More details</b> to see the other choices. If you want to check the file yourself first, <a href="#verify">compare its checksum</a>.</p></div></details>
     <details><summary>Why isn't it on the Play Store?</summary><div class="body"><p>The store rules restrict exactly the things a strong blocker needs: using Accessibility to read the screen and blocking its own uninstall. So it's distributed here instead, with checksums and the full source code so you can check it.</p></div></details>
     <details><summary>Is there a version for Windows or Linux?</summary><div class="body"><p>Not yet: versions for Windows and Linux computers are coming soon. For now, ShieldHero is for Android phones and tablets.</p></div></details>
     <details><summary>Does it read my messages or watch my screen?</summary><div class="body"><p>The Accessibility service reads the address bar and text of the screen in front of you, on the phone itself, to spot adult sites and words. It doesn't save your screens, and nothing it reads is sent anywhere.</p></div></details>
     <details><summary>Is the VPN sending my traffic somewhere?</summary><div class="body"><p>No. The optional VPN is local to your phone and only DNS lookups pass through it. Blocked names are refused on the phone; the rest are forwarded to the family DNS resolver you picked. Your actual traffic goes directly to the internet as usual.</p></div></details>
-    <details><summary>What if I lock myself out?</summary><div class="body"><p>You can't be locked out for good. The longest wait is 24 hours (48 hours in Strict Mode). There's no master code, so nobody, including the developer, can unlock it for you any faster.</p></div></details>
+    <details><summary>What if I lock myself out?</summary><div class="body"><p>You can't be locked out for good. Normally it's the typed text and a 24-hour wait. With Strict Mode just turned on, its 48-hour lock comes first, so about 72 hours in total. There's no master code, so nobody, including the developer, can unlock it for you any faster.</p></div></details>
     <details><summary>How do I uninstall it?</summary><div class="body"><p>Turn protection off first (see <a href="#lock">the lock</a>), then turn off "Uninstall protection" in ShieldHero's Settings and uninstall the app normally.</p></div></details>
     <details><summary>Will it drain my battery or slow things down?</summary><div class="body"><p>It's designed to be light: the checks run on the phone without uploading anything, and the app has been tuned for battery use. On Xiaomi phones, allow Autostart and set battery mode to "No restrictions" so MIUI doesn't kill it.</p></div></details>
     <details><summary>Is it open source?</summary><div class="body"><p>All of the source code is public on GitHub, so you can read it, check what it does and build it yourself.</p></div></details>
@@ -378,10 +415,11 @@
       <span class="kicker">What's new</span>
       <h2>Recent releases</h2>
       <div class="card" id="changelog">
-        <div class="release"><div><span class="pill green">Android 1.5.0</span></div><div><b>10-minute undo window for changes made by mistake</b></div></div>
-        <div class="release"><div><span class="pill green">Android 1.4.9</span></div><div><b>Limits and blocks cover the website and other versions of the app; chats can be left out of a limit</b></div></div>
-        <div class="release"><div><span class="pill green">Android 1.4.8</span></div><div><b>Blocked apps can't be reopened by tapping repeatedly; Scroll limit tab for daily time allowances</b></div></div>
-        <div class="release"><div><span class="pill green">Android 1.4.7</span></div><div><b>Xiaomi battery fixes, no permission prompts after updates</b></div></div>
+        <div class="release"><div><span class="pill green">Android 1.5.7</span></div><div><b>Updates install in the background, without opening the app</b></div></div>
+        <div class="release"><div><span class="pill green">Android 1.5.6</span></div><div><b>Readable text in dark mode; step-by-step help for “Restricted setting”</b></div></div>
+        <div class="release"><div><span class="pill green">Android 1.5.5</span></div><div><b>Reddit Safe Search menu kept on; NSFW search results and media viewer closed; reddit.com covered</b></div></div>
+        <div class="release"><div><span class="pill green">Android 1.5.4</span></div><div><b>Safe search enforced in the Reddit app</b></div></div>
+        <div class="release"><div><span class="pill green">Android 1.5.3</span></div><div><b>Each change needs its own unlock request; Reddit NSFW posts and searches blocked</b></div></div>
       </div>
     </div>
     <div>
@@ -389,7 +427,7 @@
       <h2>Built with</h2>
       <div class="card">
         <ul class="ticks">
-          <li>Open-source code from other projects is used under its licences; the licence texts ship inside the app.</li>
+          <li>Open-source code from other projects, used under its licences.</li>
           <li>The <b>Public Suffix List</b> (MPL 2.0).</li>
           <li>AndroidX and Kotlin libraries (Apache 2.0); Lexend, Plus Jakarta Sans and JetBrains Mono fonts (OFL).</li>
           <li>Family DNS by <b>Cloudflare for Families</b> (1.1.1.3) by default.</li>
@@ -406,7 +444,7 @@
         <a class="brand" href="#" style="color:var(--board)"><img src="images/logo.png" alt="">ShieldHero</a>
         <p style="margin-top:14px">A free blocker for porn and distractions on Android. No account, no ads, no analytics.</p>
       </div>
-      <div><b>Download</b><p><a href="#download">Android</a><br><a href="downloads/SHA256SUMS.txt">Checksums</a><br><a href="#soon">Windows and Linux: coming soon</a></p></div>
+      <div><b>Download</b><p><a href="#download">Android</a><br><span class="installer-only" hidden><a href="#installer">Installer for Android 13+</a><br></span><a href="downloads/SHA256SUMS.txt">Checksums</a><br><a href="#soon">Windows and Linux: coming soon</a></p></div>
       <div><b>Project</b><p><a href="https://github.com/dekuotaku123/ShieldHero" rel="noopener">Source code</a><br><a href="https://github.com/dekuotaku123/ShieldHero/tree/main/lists" rel="noopener">Shared lists</a><br><a href="https://github.com/dekuotaku123/ShieldHero/issues" rel="noopener">Report a problem</a><br><a href="#privacy">Privacy</a></p></div>
     </div>
     <p style="margin-top:30px;opacity:.75;font-size:14px">© <span id="year">2026</span> ShieldHero. This site loads nothing from other websites and sets no cookies.</p>

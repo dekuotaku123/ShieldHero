@@ -91,6 +91,10 @@
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
     .then((data) => {
       if (data.android) { fill('android', data.android); setPrimary(data.android); }
+      if (data.installer) {   // shown only once an installer has been released
+        fill('installer', data.installer);
+        $$('[data-dl="installer"], .installer-only').forEach((el) => { el.hidden = false; });
+      }
       releases(data.releases);
     })
     .catch(() => { /* keep the static text; the links still go to the latest file */ });
