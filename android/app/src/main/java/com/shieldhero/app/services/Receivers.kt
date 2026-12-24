@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.shieldhero.app.container
+import com.shieldhero.app.services.update.AppUpdater
 import com.shieldhero.app.services.workers.WorkScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,10 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (action == Intent.ACTION_MY_PACKAGE_REPLACED) PermissionWatchdog.onAppUpdated(context.applicationContext)
+                if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    PermissionWatchdog.onAppUpdated(context.applicationContext)
+                    runCatching { AppUpdater.onAppUpdated(context.applicationContext) }
+                }
                 restore(context.applicationContext)
             } finally {
                 pending.finish()

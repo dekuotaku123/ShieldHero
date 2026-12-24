@@ -87,6 +87,19 @@ object UpdateLogic {
         )
     }
 
+    /** What the background worker does with a downloaded update. */
+    enum class Step { INSTALL, WAIT, ASK }
+
+    /**
+     * Android 12 (API 31) and newer let an app update itself silently once it may install apps;
+     * otherwise the user has to confirm. Installing restarts ShieldHero, so never while it is on screen.
+     */
+    fun nextStep(sdk: Int, installAllowed: Boolean, refusedBefore: Boolean, appOnScreen: Boolean): Step = when {
+        sdk < 31 || !installAllowed || refusedBefore -> Step.ASK
+        appOnScreen -> Step.WAIT
+        else -> Step.INSTALL
+    }
+
     /** Only GitHub hosts are ever contacted for the download (it redirects to its asset storage). */
     fun isTrustedDownloadHost(host: String?): Boolean {
         val h = host?.lowercase() ?: return false

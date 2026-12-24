@@ -41,6 +41,7 @@ class ShieldApp : Application() {
 
             override fun onStop(owner: LifecycleOwner) {
                 container.appLocked.value = true
+                com.shieldhero.app.services.update.AppUpdater.onAppLeft(this@ShieldApp)
             }
         })
     }

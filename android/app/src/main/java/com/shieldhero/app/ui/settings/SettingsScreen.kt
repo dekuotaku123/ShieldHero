@@ -463,10 +463,10 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 NavRow(
                     "Check for updates",
                     if (updateState is com.shieldhero.app.services.update.AppUpdater.State.Checking) "Checking GitHub..."
-                    else "You have version ${BuildConfig.VERSION_NAME}. ShieldHero also checks by itself every few hours.",
+                    else "You have version ${BuildConfig.VERSION_NAME}. ShieldHero updates itself in the background.",
                     Icons.Rounded.Refresh,
                     Modifier.testTag("check_updates"),
-                ) { scope.launch { com.shieldhero.app.services.update.AppUpdater.checkForUi(context.applicationContext, manual = true) } }
+                ) { scope.launch { com.shieldhero.app.services.update.AppUpdater.checkForUi(context.applicationContext) } }
                 com.shieldhero.app.ui.common.SharedListsRow(c.sharedLists)
             }
         }

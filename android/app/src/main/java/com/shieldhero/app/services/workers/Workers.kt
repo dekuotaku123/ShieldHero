@@ -3,6 +3,8 @@ package com.shieldhero.app.services.workers
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -11,6 +13,8 @@ import com.shieldhero.app.data.db.StreakEntity
 import com.shieldhero.app.domain.ScheduleEvaluator
 import com.shieldhero.app.domain.StreakCalculator
 import com.shieldhero.app.services.Notifications
+import com.shieldhero.app.services.update.AppUpdater
+import kotlinx.coroutines.CancellationException
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -89,23 +93,20 @@ class PermissionCheckWorker(context: Context, params: WorkerParameters) : Corout
     }
 }
 
-/** Every 6 hours (when online): looks for a newer ShieldHero on GitHub and notifies once per version. */
+/** Every 6 hours (when online): updates ShieldHero from GitHub in the background, see AppUpdater.runInBackground. */
 class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val ctx = applicationContext
-        val update = try {
-            com.shieldhero.app.services.update.AppUpdater.check(ctx)
-        } catch (_: Exception) {
-            return Result.retry()
-        } ?: return Result.success()
-        if (com.shieldhero.app.services.update.AppUpdater.shouldNotify(ctx, update.version)) {
-            Notifications.post(
-                ctx, Notifications.ID_UPDATE, Notifications.CH_UPDATES,
-                "ShieldHero ${update.version} is available", "Tap to update.",
-                ctx.container.settings.current().disguiseNotifications,
-            )
-        }
-        return Result.success()
+    override suspend fun doWork(): Result = try {
+        AppUpdater.runInBackground(applicationContext, installOnly = inputData.getBoolean(KEY_INSTALL_ONLY, false))
+        Result.success()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // A few quick retries; after that the next 6-hourly run tries again.
+        if (runAttemptCount < 3) Result.retry() else Result.success()
+    }
+
+    companion object {
+        const val KEY_INSTALL_ONLY = "install_only"
     }
 }
 
@@ -125,7 +126,19 @@ object WorkScheduler {
     private const val SCHEDULE_WORK = "shield-schedule"
     private const val SUMMARY_WORK = "shield-summary"
     private const val UPDATE_WORK = "shield-update-check"
+    private const val INSTALL_WORK = "shield-update-install"
     private const val LISTS_WORK = "shield-shared-lists"
+
+    /** Installs an already downloaded update a minute after ShieldHero left the screen. */
+    fun installUpdateSoon(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            INSTALL_WORK, ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<UpdateCheckWorker>()
+                .setInputData(androidx.work.workDataOf(UpdateCheckWorker.KEY_INSTALL_ONLY to true))
+                .setInitialDelay(1, TimeUnit.MINUTES)
+                .build(),
+        )
+    }
 
     fun ensureScheduled(context: Context) {
         val wm = WorkManager.getInstance(context)

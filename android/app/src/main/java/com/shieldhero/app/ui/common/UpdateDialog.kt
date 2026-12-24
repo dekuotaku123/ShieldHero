@@ -40,11 +40,11 @@ fun UpdateDialog() {
     when (val s = state) {
         is State.Available -> AlertDialog(
             modifier = Modifier.testTag("update_dialog"),
-            onDismissRequest = { AppUpdater.snooze(context) },
+            onDismissRequest = { AppUpdater.dismiss() },
             title = { Text("Update available") },
             text = { UpdateText(context, s.update) },
             confirmButton = { Button(onClick = { startDownload(s.update) }) { Text("Update now") } },
-            dismissButton = { TextButton(onClick = { AppUpdater.snooze(context) }) { Text("Later") } },
+            dismissButton = { TextButton(onClick = { AppUpdater.dismiss() }) { Text("Later") } },
         )
 
         is State.Downloading -> AlertDialog(
@@ -62,7 +62,7 @@ fun UpdateDialog() {
         is State.ReadyToInstall -> {
             val allowed = AppUpdater.canInstall(context)
             AlertDialog(
-                onDismissRequest = { AppUpdater.snooze(context) },
+                onDismissRequest = { AppUpdater.dismiss() },
                 title = { Text(if (allowed) "Ready to install" else "One more step") },
                 text = {
                     Text(
@@ -76,7 +76,7 @@ fun UpdateDialog() {
                         else AppUpdater.openInstallPermission(context)
                     }) { Text(if (allowed) "Install" else "Allow") }
                 },
-                dismissButton = { TextButton(onClick = { AppUpdater.snooze(context) }) { Text("Later") } },
+                dismissButton = { TextButton(onClick = { AppUpdater.dismiss() }) { Text("Later") } },
             )
         }
 

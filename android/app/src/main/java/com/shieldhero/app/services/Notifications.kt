@@ -26,7 +26,7 @@ object Notifications {
     const val ID_SCHEDULE = 1003
     const val ID_SUMMARY = 1004
     const val ID_MILESTONE = 1005
-    const val ID_UPDATE = 1006
+    const val ID_UPDATE = 1101 // 1006 and up belong to PermissionWatchdog
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -46,7 +46,7 @@ object Notifications {
                     description = "Urgent alert when a permission ShieldHero needs has been switched off"
                 },
                 NotificationChannel(CH_UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "A new version of ShieldHero is available"
+                    description = "A new version of ShieldHero needs a tap to install"
                 },
             ),
         )
@@ -58,19 +58,30 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** Opens ShieldHero and goes straight on to installing the downloaded update. */
+    fun installUpdateIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, ID_UPDATE,
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_INSTALL_UPDATE, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     fun canPost(context: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     /** Posts a simple notification; with [disguise] the text is replaced by a neutral message. */
-    fun post(context: Context, id: Int, channel: String, title: String, text: String, disguise: Boolean) {
+    fun post(
+        context: Context, id: Int, channel: String, title: String, text: String, disguise: Boolean,
+        onTap: PendingIntent = openAppIntent(context, id),
+    ) {
         if (!canPost(context)) return
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle(if (disguise) "Reminder" else title)
             .setContentText(if (disguise) "Tap to open" else text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(if (disguise) "Tap to open" else text))
-            .setContentIntent(openAppIntent(context, id))
+            .setContentIntent(onTap)
             .setAutoCancel(true)
             .build()
         try {

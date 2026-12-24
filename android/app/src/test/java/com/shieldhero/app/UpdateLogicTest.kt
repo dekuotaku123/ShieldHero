@@ -53,6 +53,17 @@ class UpdateLogicTest {
         assertNull(UpdateLogic.decode("not json"))
     }
 
+    @Test fun backgroundInstallIsSilentOnlyWhereAndroidAllowsIt() {
+        fun step(sdk: Int = 34, allowed: Boolean = true, refused: Boolean = false, onScreen: Boolean = false) =
+            UpdateLogic.nextStep(sdk, allowed, refused, onScreen)
+        assertEquals(UpdateLogic.Step.INSTALL, step())
+        assertEquals(UpdateLogic.Step.INSTALL, step(sdk = 31))
+        assertEquals(UpdateLogic.Step.WAIT, step(onScreen = true))
+        assertEquals(UpdateLogic.Step.ASK, step(sdk = 30))
+        assertEquals(UpdateLogic.Step.ASK, step(allowed = false))
+        assertEquals(UpdateLogic.Step.ASK, step(refused = true, onScreen = true))
+    }
+
     @Test fun onlyGitHubHostsAreTrusted() {
         assertTrue(UpdateLogic.isTrustedDownloadHost("github.com"))
         assertTrue(UpdateLogic.isTrustedDownloadHost("objects.githubusercontent.com"))

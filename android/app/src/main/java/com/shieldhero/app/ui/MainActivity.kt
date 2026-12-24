@@ -1,5 +1,6 @@
 package com.shieldhero.app.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,6 +22,7 @@ class MainActivity : FragmentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleInstallTap(intent)
         val c = container
         var ready = false
         splash.setKeepOnScreenCondition { !ready }
@@ -35,18 +37,18 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** Every time ShieldHero is opened: look for an update (at most every 30 minutes) or offer one already found. */
-    override fun onResume() {
-        super.onResume()
-        val app = applicationContext
-        if (System.currentTimeMillis() - AppUpdater.lastCheckedAt(app) > UPDATE_CHECK_INTERVAL_MS) {
-            lifecycleScope.launch { AppUpdater.checkForUi(app, manual = false) }
-        } else {
-            AppUpdater.offerKnown(app)
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleInstallTap(intent)
     }
 
-    private companion object {
-        const val UPDATE_CHECK_INTERVAL_MS = 30 * 60_000L
+    /** Updates run in the background; only tapping their "ready to install" notification starts one here. */
+    private fun handleInstallTap(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_INSTALL_UPDATE, false) != true) return
+        lifecycleScope.launch { AppUpdater.openReady(applicationContext) }
+    }
+
+    companion object {
+        const val EXTRA_INSTALL_UPDATE = "install_update"
     }
 }

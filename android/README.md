@@ -2,7 +2,7 @@
 
 An Android app that blocks adult content, distracting apps and short-video feeds, and makes the block hard to undo on impulse. Everything runs on the phone: nothing is sent to a server, and there are no ads, accounts or paid features.
 
-**Download:** grab the latest APK from [Releases](../../releases) and install it (allow "Install unknown apps" for your browser or file manager). Updates install over the previous version and keep your settings.
+**Download:** grab the latest APK from [Releases](../../releases) and install it (allow "Install unknown apps" for your browser or file manager). Updates install over the previous version and keep your settings. ShieldHero then updates itself in the background, without being opened (Android 12 and newer, once it may install apps; older versions download the update and ask for one tap).
 
 Requires Android 8.0 (API 26) or newer. Tested on an Android 17 emulator and written with older Xiaomi/MIUI phones in mind.
 
