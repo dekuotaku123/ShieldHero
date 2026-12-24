@@ -58,6 +58,36 @@ object RedditGuard {
     private fun segmentTag(s: String): Boolean =
         s.split(SEPARATORS).any { seg -> seg.trim().trimEnd('.', ':').lowercase() in TAG_SEGMENTS }
 
+    // ---- Reddit's own switches ----------------------------------------------------------------
+
+    /** Longest switch label (with its subtitle) that is judged: longer text is a post, not a setting. */
+    private const val SWITCH_LABEL_MAX = 200
+
+    private const val ADULT = "(mature|nsfw|18\\+|adult|explicit)"
+    // A setting's label starts with its verb; a post title that merely contains these words is not judged.
+    private val SAFE_SEARCH = Regex("(?i)^safe\\s?search\\b")
+    private val BLUR = Regex("(?i)^blur\\b.{0,40}$ADULT")
+    private val SHOW = Regex("(?i)^(show|see|view|allow|display|include)\\b.{0,40}$ADULT")
+
+    /** Text cues that find the labels of these switches on screen (case-insensitive substrings). */
+    val SWITCH_CUES = listOf("Safe search", "Safesearch", "mature", "NSFW", "over 18")
+
+    /**
+     * The state a Reddit switch labelled [label] must be in, or null when ShieldHero leaves it alone:
+     * Safe search and "Blur mature images" on, "Show mature / NSFW content (I'm over 18)" off.
+     * [maxLength]: longest label judged (shorter when the label is a lone text beside a switch).
+     */
+    fun requiredSwitchState(label: String, maxLength: Int = SWITCH_LABEL_MAX): Boolean? {
+        val t = label.trim()
+        if (t.isEmpty() || t.length > maxLength) return null
+        return when {
+            SAFE_SEARCH.containsMatchIn(t) -> true
+            BLUR.containsMatchIn(t) -> true
+            SHOW.containsMatchIn(t) -> false
+            else -> null
+        }
+    }
+
     // ---- Search ------------------------------------------------------------------------------
 
     /**

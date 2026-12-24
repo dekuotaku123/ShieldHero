@@ -86,4 +86,29 @@ class RedditGuardTest {
         assertTrue(AdultContentClassifier.strongTermsIn("free porn videos").containsAll(listOf("porn", "free porn")))
         assertTrue(AdultContentClassifier.strongTermsIn("porn", ignore = setOf("porn")).isEmpty())
     }
+
+    @Test fun safeSearchAndBlurMustBeOn() {
+        assertEquals(true, RedditGuard.requiredSwitchState("Safe search"))
+        assertEquals(true, RedditGuard.requiredSwitchState("Safe Search"))
+        assertEquals(true, RedditGuard.requiredSwitchState("SafeSearch"))
+        assertEquals(true, RedditGuard.requiredSwitchState("Blur mature images and media"))
+        assertEquals(true, RedditGuard.requiredSwitchState("Blur NSFW images"))
+    }
+
+    @Test fun showingMatureContentMustBeOff() {
+        assertEquals(false, RedditGuard.requiredSwitchState("Show mature content (I'm over 18)"))
+        assertEquals(false, RedditGuard.requiredSwitchState("Show NSFW content (I'm over 18)"))
+        assertEquals(false, RedditGuard.requiredSwitchState("Show mature content (I'm over 18), See NSFW content in your feeds and in search"))
+        assertEquals(false, RedditGuard.requiredSwitchState("Show NSFW results"))
+    }
+
+    @Test fun otherSwitchesAndPostTitlesAreLeftAlone() {
+        assertNull(RedditGuard.requiredSwitchState("Autoplay videos"))
+        assertNull(RedditGuard.requiredSwitchState("Dark mode"))
+        assertNull(RedditGuard.requiredSwitchState("NSFW"))
+        assertNull(RedditGuard.requiredSwitchState("Why does the app keep showing me mature content?"))
+        assertNull(RedditGuard.requiredSwitchState("Unblur NSFW images"))
+        assertNull(RedditGuard.requiredSwitchState("Show mature content", maxLength = 10))
+        assertNull(RedditGuard.requiredSwitchState("Show " + "x".repeat(60) + " mature content"))
+    }
 }

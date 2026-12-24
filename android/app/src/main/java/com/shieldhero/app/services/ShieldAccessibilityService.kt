@@ -76,6 +76,10 @@ class ShieldAccessibilityService : AccessibilityService() {
     private var redditTapAt = 0L
     // Where Reddit's search box was seen showing its "Search ..." placeholder.
     private var redditSearchBox: Rect? = null
+    // Reddit's own Safe search / mature-content switches: when each was last put back, and how often lately.
+    private val redditSwitchAt = HashMap<String, Long>()
+    private var redditSwitchFlips = 0
+    private var redditSwitchFlipsSince = 0L
     private val urlSeenAt = HashMap<String, Long>()
     private val noUrlSince = HashMap<String, Long>()
     private val tamperCover by lazy { TamperCover(this) }
@@ -603,6 +607,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
 
         if (pkg in BuiltInLists.redditPackages && settings.redditNsfwGuard) {
+            if (enforceRedditSwitches(root, now)) return
             if (checkRedditSearch(root, policy, now)) return
             if (checkRedditNsfw(root, now)) return
         }
@@ -768,6 +773,80 @@ class ShieldAccessibilityService : AccessibilityService() {
         // Look again once things settled: a tag still there after a scroll means scrolling can't get rid of it.
         scheduleContentCheck(pkg, REDDIT_RECHECK_MS)
         return true
+    }
+
+    /**
+     * Keeps Reddit's own filters on: its Safe search switch (search results) and "Blur mature images"
+     * stay on, "Show mature / NSFW content (I'm over 18)" stays off. A switch in the wrong state is
+     * tapped back; if it keeps being flipped back we leave the screen. Returns true if it acted.
+     */
+    private fun enforceRedditSwitches(root: AccessibilityNodeInfo, now: Long): Boolean {
+        val seen = HashSet<AccessibilityNodeInfo>()
+        for (cue in RedditGuard.SWITCH_CUES) {
+            for (n in root.findAccessibilityNodeInfosByText(cue)) {
+                if (!n.isVisibleToUser || n.isEditable || !seen.add(n)) continue
+                val label = listOfNotNull(n.text, n.contentDescription).joinToString(" ")
+                // A lone text beside a switch is a short title; a checkable row carries its subtitle too.
+                val want = RedditGuard.requiredSwitchState(label, if (n.isCheckable) 200 else REDDIT_SWITCH_TITLE_MAX) ?: continue
+                val switch = switchFor(n) ?: continue
+                if (switch.isChecked == want) continue
+                val key = label.trim().lowercase().take(40)
+                if (now - (redditSwitchAt[key] ?: 0L) < REDDIT_SWITCH_SETTLE_MS) return true // our tap is settling
+                redditSwitchAt[key] = now
+                if (now - redditSwitchFlipsSince > REDDIT_SWITCH_WINDOW_MS) { redditSwitchFlips = 0; redditSwitchFlipsSince = now }
+                redditSwitchFlips++
+                val what = if (want) "Safe search kept on" else "Mature content kept off"
+                if (!debounced("reddit:switch", now)) {
+                    applicationContext.container.engine.record(BlockHit(BlockKind.CONTENT, "Reddit", what), now)
+                    Toast.makeText(this, what, Toast.LENGTH_SHORT).show()
+                }
+                if (redditSwitchFlips > REDDIT_SWITCH_MAX_FLIPS || !tapNode(switch)) {
+                    // Keeps coming back (or can't be tapped): close the screen instead.
+                    redditSwitchFlips = 0
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                scheduleContentCheck(root.packageName?.toString().orEmpty(), REDDIT_SWITCH_SETTLE_MS + 100)
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * The switch that belongs to label node [n]: [n] itself when it is checkable (Compose merges a
+     * row's text into its toggle), else the only checkable node in the row around it.
+     */
+    private fun switchFor(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (n.isCheckable) return n
+        var row: AccessibilityNodeInfo? = n.parent
+        repeat(3) {
+            val r = row ?: return null
+            val found = ArrayList<AccessibilityNodeInfo>(2)
+            val stack = ArrayDeque<AccessibilityNodeInfo>()
+            stack.addLast(r)
+            var visited = 0
+            while (stack.isNotEmpty() && visited < 60 && found.size < 2) {
+                val c = stack.removeLast()
+                visited++
+                if (c.isCheckable && c.isVisibleToUser) found.add(c)
+                for (i in 0 until c.childCount) c.getChild(i)?.let { stack.addLast(it) }
+            }
+            if (found.size == 1) return found[0]
+            if (found.size > 1) return null // a list of several switches: can't tell which is this one's
+            row = r.parent
+        }
+        return null
+    }
+
+    /** Taps [n], or the nearest clickable node above it. */
+    private fun tapNode(n: AccessibilityNodeInfo): Boolean {
+        var t: AccessibilityNodeInfo? = n
+        repeat(4) {
+            val c = t ?: return false
+            if (c.isClickable && c.isEnabled) return c.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            t = c.parent
+        }
+        return false
     }
 
     /** The first visible node on screen (or under [root]) that carries Reddit's NSFW tag or 18+ gate. */
@@ -1285,6 +1364,10 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val REDDIT_TAP_SETTLE_MS = 600L
         private const val REDDIT_TAP_MS = 4_000L
         private const val REDDIT_SEARCH_MAX_NODES = 500
+        private const val REDDIT_SWITCH_SETTLE_MS = 1_200L
+        private const val REDDIT_SWITCH_WINDOW_MS = 15_000L
+        private const val REDDIT_SWITCH_MAX_FLIPS = 4
+        private const val REDDIT_SWITCH_TITLE_MAX = 60
         const val AUTO_LABEL = "Auto-detected: explicit page text"
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
