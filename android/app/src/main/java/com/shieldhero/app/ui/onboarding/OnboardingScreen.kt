@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -166,11 +168,10 @@ fun OnboardingScreen(isWizard: Boolean, onDone: () -> Unit) {
                 AnimatedVisibility(!granted) {
                     Column {
                         if (item == SetupItem.ACCESSIBILITY && Build.VERSION.SDK_INT >= 33) {
-                            Text(
-                                "Installed outside the Play Store? If the switch is greyed out, open App info → ⋮ → Allow restricted settings first.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(top = 8.dp),
+                            RestrictedSettingsHelp(
+                                blocked = remember(refresh, statuses) { Permissions.restrictedSettingsBlocked(context) },
+                                onOpenAppInfo = { runCatching { settingsLauncher.launch(Permissions.appDetailsIntent(context)) } },
                             )
-                            TextButton(onClick = { runCatching { settingsLauncher.launch(Permissions.appDetailsIntent(context)) } }) { Text("Open App info") }
                         }
                         FilledTonalButton(onClick = { open(item) }, modifier = Modifier.padding(top = 8.dp).testTag("setup_button_${item.name}")) {
                             Text(if (item == SetupItem.VPN) "Turn on DNS filter" else "Open settings")
@@ -201,5 +202,47 @@ fun OnboardingScreen(isWizard: Boolean, onDone: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Step-by-step way past Android's "Restricted setting" message, shown on the Accessibility card.
+ * [blocked]: true when Android reports the restriction is on (shown as a warning), null when unknown.
+ */
+@Composable
+private fun RestrictedSettingsHelp(blocked: Boolean?, onOpenAppInfo: () -> Unit) {
+    if (blocked == false) return
+    val strong = blocked == true
+    val tone = if (strong) LocalStatusColors.current.warning else MaterialTheme.colorScheme.tertiary
+    Column(
+        Modifier.padding(top = 10.dp).fillMaxWidth()
+            .background(tone.copy(alpha = 0.12f), MaterialTheme.shapes.medium)
+            .padding(14.dp)
+            .testTag("restricted_help"),
+    ) {
+        Text(
+            if (strong) "Android is blocking this switch" else "See “Restricted setting”?",
+            style = MaterialTheme.typography.titleSmall, color = tone,
+        )
+        Text(
+            "Apps installed from a downloaded file need one extra permission first. It takes 30 seconds:",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+        )
+        listOf(
+            "Tap Open settings below, tap ShieldHero and try to turn it on once. When “Restricted setting” appears, tap OK.",
+            "Come back and tap Open App info.",
+            "Tap ⋮ (top-right corner) → Allow restricted settings, then confirm with your PIN or fingerprint.",
+            "Tap Open settings again and turn ShieldHero on.",
+        ).forEachIndexed { i, step ->
+            Row(Modifier.padding(top = 6.dp)) {
+                Text("${i + 1}.", style = MaterialTheme.typography.bodySmall, color = tone, modifier = Modifier.width(20.dp))
+                Text(step, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Text(
+            "No ⋮ in App info? Do step 1 first: the option only appears after one try.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+        )
+        TextButton(onClick = onOpenAppInfo, modifier = Modifier.testTag("open_app_info")) { Text("Open App info") }
     }
 }

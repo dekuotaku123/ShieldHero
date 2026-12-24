@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -93,6 +94,9 @@ private fun c(v: Long) = Color(v)
 
 private val Ink = c(0xFF111114)
 
+/** Dark-mode text: a calm lavender-white, easier on the eyes than pure white on near-black. */
+private val SoftText = c(0xFFE6E3F0)
+
 /** One background for the whole app (light / dark). */
 private val AppBoardLight = c(0xFFECEBE8)
 private val AppBoardDark = c(0xFF0A0A0C)
@@ -107,7 +111,7 @@ fun shieldColorScheme(dark: Boolean, amoled: Boolean, accent: AccentPreset): Col
             secondary = c(0xFFA9B3FA), onSecondary = c(0xFF151C5C), secondaryContainer = c(0xFF2B3480), onSecondaryContainer = c(0xFFE0E4FF),
             tertiary = c(0xFF8FE0AE), onTertiary = c(0xFF00391B), tertiaryContainer = c(0xFF1C5233), onTertiaryContainer = c(0xFFC8F5D7),
             error = c(0xFFFF7A66), onError = c(0xFF4A0A05), errorContainer = c(0xFF7A2A22), onErrorContainer = c(0xFFFFDAD5),
-            background = bg, onBackground = c(0xFFF7F6FA), surface = bg, onSurface = c(0xFFF7F6FA),
+            background = bg, onBackground = SoftText, surface = bg, onSurface = SoftText,
             surfaceVariant = c(0xFF24232A), onSurfaceVariant = c(0xFFA8A6B3),
             surfaceContainerLowest = bg,
             surfaceContainerLow = c(if (amoled) 0xFF0E0E11 else 0xFF141418),
@@ -260,7 +264,11 @@ fun ShieldTheme(
     }
     val widgets = if (dark) darkWidgets(amoled) else LightWidgets
     CompositionLocalProvider(LocalPastels provides pastels, LocalStatusColors provides status, LocalWidgetColors provides widgets) {
-        MaterialTheme(colorScheme = scheme, typography = ShieldTypography, shapes = ShieldShapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = ShieldTypography, shapes = ShieldShapes) {
+            // Text with no colour of its own (outside a Surface, or on a card with a custom colour)
+            // otherwise falls back to black, which disappears on a dark background.
+            CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }
 
@@ -280,7 +288,9 @@ fun WidgetStyle(content: @Composable () -> Unit) {
         onSurfaceVariant = w.muted,
     )
     CompositionLocalProvider(LocalPastels provides LocalPastels.current.copy(card = w.tile)) {
-        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+            CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }
 

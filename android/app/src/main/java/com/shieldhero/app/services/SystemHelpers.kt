@@ -186,6 +186,20 @@ object Permissions {
 
     fun appDetailsIntent(context: Context) =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+    /**
+     * Android 13+ "Restricted setting": an app installed from a downloaded file can't be given
+     * Accessibility until the user allows it in App info → ⋮. True when Android says it is still
+     * restricted, false when allowed, null when this Android doesn't say.
+     */
+    fun restrictedSettingsBlocked(context: Context): Boolean? {
+        if (android.os.Build.VERSION.SDK_INT < 33) return false
+        return runCatching {
+            val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+            val mode = ops.unsafeCheckOpNoThrow("android:access_restricted_settings", context.applicationInfo.uid, context.packageName)
+            mode == android.app.AppOpsManager.MODE_ERRORED || mode == android.app.AppOpsManager.MODE_IGNORED
+        }.getOrNull()
+    }
 }
 
 data class InstalledApp(
