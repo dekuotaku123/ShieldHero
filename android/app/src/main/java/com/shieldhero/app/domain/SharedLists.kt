@@ -42,6 +42,8 @@ data class SharedListsSnapshot(
     val blocked: List<String> = emptyList(),
     /** Built-in whitelist plus GitHub entries whose 24-hour wait is over (adult refusal is applied later). */
     val whitelist: List<WhitelistEntry> = emptyList(),
+    /** Trusted sites whose wait is over: no page-text check (adult refusal is applied later). */
+    val trusted: List<String> = emptyList(),
 ) {
     companion object { val EMPTY = SharedListsSnapshot() }
 }
@@ -51,9 +53,11 @@ object SharedLists {
     private const val BASE = "https://raw.githubusercontent.com/dekuotaku123/ShieldHero/main/lists/"
     const val BLOCKLIST_URL = BASE + "blocklist.txt"
     const val WHITELIST_URL = BASE + "whitelist.txt"
+    const val TRUSTED_URL = BASE + "trusted-sites.txt"
     /** Where the lists are edited, as shown in the app. */
     const val SOURCE_LABEL = "github.com/dekuotaku123/ShieldHero (lists folder)"
     const val BUILT_IN_ASSET = "shared_whitelist.txt"
+    const val BUILT_IN_TRUSTED_ASSET = "shared_trusted.txt"
 
     const val MAX_BYTES = 512 * 1024
     const val MAX_ENTRIES = 5_000
@@ -146,6 +150,22 @@ object SharedLists {
             }
             return false
         }
+    }
+
+    /** Trusted-sites file -> distinct hosts (same format as the blocklist). Null when the file is ignored. */
+    fun parseTrusted(text: String): List<String>? = parseBlocklist(text)
+
+    /**
+     * Trusted sites in force. The bundled ones need no wait, but once GitHub's file was read
+     * ([loaded]) it decides: a site removed there is no longer trusted. Other sites wait 24 h.
+     */
+    fun activeTrusted(builtIn: List<String>, remote: List<String>, loaded: Boolean, clock: WhitelistMaturity.Clock): List<String> =
+        if (!loaded) builtIn else remote.filter { it in builtIn || WhitelistMaturity.isActive(clock, it) }
+
+    /** False for sites that can never be trusted: built-in adult sites, IP addresses and whole suffixes (co.uk, github.io). */
+    fun canTrust(host: String, psl: PublicSuffixList): Boolean {
+        if (DomainNormalizer.isIpLiteral(host) || psl.isPublicSuffix(host)) return false
+        return parseWhitelistEntry(host)?.let { !adultGuard(psl).refuses(it) } == true
     }
 
     @Volatile private var guardCache: Pair<PublicSuffixList, AdultGuard>? = null

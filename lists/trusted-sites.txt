@@ -1,0 +1,8 @@
+# ShieldHero trusted sites (Android): sites whose page text must not get them blocked.
+# One site per line, e.g. example.com (covers its subdomains). Lines starting with # are notes.
+#
+# A listed site skips the page-text check, and a block that check added earlier no longer applies.
+# Everything else still works there: word rules, sites people block themselves, the shared blocklist
+# and the DNS filter. Sites on ShieldHero's built-in adult lists can never be trusted.
+# New lines take effect 24 hours after an app first sees them; removals at the next check.
+subtitlecat.com

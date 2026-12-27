@@ -25,6 +25,8 @@ data class PolicyInputs(
     val sharedBlocked: List<String> = emptyList(),
     /** Built-in + matured GitHub whitelist entries ("name only" exemption from word rules). */
     val whitelist: List<WhitelistEntry> = emptyList(),
+    /** Shared trusted sites: no page-text check, and blocks it added by itself don't apply. */
+    val trusted: List<String> = emptyList(),
 )
 
 /** The compiled, ready-to-query policy for one moment in time. */
@@ -46,7 +48,11 @@ class ActivePolicy(
      * address only. Domain lists, the DNS filter, the Reddit NSFW guard and image checks still apply.
      */
     private val whitelist: WhitelistMatcher = WhitelistMatcher(emptyList()),
+    private val trustedMatcher: DomainMatcher? = null,
 ) {
+    /** True for a shared trusted site: its page text is not checked. Every other rule still applies. */
+    fun isTrusted(url: String): Boolean = trustedMatcher?.isBlocked(url) == true // "blocked" = on the list
+
     /** True when the user explicitly allow-listed this URL's domain; such pages are never content-scanned. */
     fun isAllowlisted(url: String): Boolean = domainMatcher.match(url) is DomainVerdict.Allowed
 
@@ -138,7 +144,9 @@ object PolicyCompiler {
         }
 
         val categories = inputs.enabledCategories.mapNotNull { BuiltInLists.category(it) }
-        val blockedDomains = rules.filter { it.type == RuleType.DOMAIN }.map { it.value } +
+        val trusted = inputs.trusted.filter { SharedLists.canTrust(it, psl) }
+        val trustedMatcher = trusted.takeIf { it.isNotEmpty() }?.let { DomainMatcher(psl, it, emptyList()) }
+        val blockedDomains = rules.filter { it.type == RuleType.DOMAIN && !(it.isAutoBlock && trustedMatcher?.isBlocked(it.value) == true) }.map { it.value } +
             categories.flatMap { it.domains } +
             inputs.sharedBlocked.filter { DomainNormalizer.isIpLiteral(it) || !psl.isPublicSuffix(it) }
         val allowedDomains = rules.filter { it.type == RuleType.ALLOW_DOMAIN }.map { it.value }
@@ -163,6 +171,7 @@ object PolicyCompiler {
             contentScan = inputs.contentScan?.takeIf { "adult" in inputs.enabledCategories },
             allowedKeywords = allowedKeywords,
             whitelist = WhitelistMatcher(SharedLists.usable(inputs.whitelist, psl)),
+            trustedMatcher = trustedMatcher,
         )
     }
 }

@@ -66,7 +66,12 @@ data class Rule(
     val quotaMinutes: Int = 0,
     val enabled: Boolean = true,
     val label: String? = null,
-)
+) {
+    /** A site the page-text check blocked by itself, as opposed to one the user added. */
+    val isAutoBlock: Boolean get() = type == RuleType.DOMAIN && label == AUTO_LABEL
+
+    companion object { const val AUTO_LABEL = "Auto-detected: explicit page text" }
+}
 
 data class Profile(
     val id: Long,

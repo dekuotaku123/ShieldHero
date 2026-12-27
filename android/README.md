@@ -18,7 +18,7 @@ Requires Android 8.0 (API 26) or newer. Tested on an Android 17 emulator and wri
 - **SafeSearch, always on**, for Google, Bing, DuckDuckGo, Yahoo and Brave Search. With the DNS filter on, Google and Bing are also forced into safe mode at network level.
 - **Gentle escape**: on a blocked page ShieldHero goes back two pages, checks again, and lands on google.com instead of throwing you to the home screen.
 - **Browsers it can't read are blocked.** Supported: Brave, Chrome, Firefox, Firefox Focus, Edge, Samsung Internet, Opera, Opera Mini, Vivaldi, Kiwi, DuckDuckGo and Mi Browser. Any other browser is blocked, and so is a supported one whose address bar can't be read (for example after an update).
-- **Optional DNS filter**: a local VPN that blocks domains in every app. Allowed lookups go to the family resolver you choose (Cloudflare 1.1.1.3 by default); other traffic does not pass through it.
+- **Optional DNS filter**: a local VPN that blocks domains in every app. Allowed lookups go to the family resolver you choose (AdGuard Family by default); other traffic does not pass through it.
 
 ### Apps and feeds
 - Block apps outright or give them a daily time limit.

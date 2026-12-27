@@ -27,7 +27,7 @@ import java.net.URL
 /**
  * The shared lists in github.com/dekuotaku123/ShieldHero (lists folder): a blocklist that applies as
  * soon as it is fetched, and a whitelist whose new entries wait 24 h (timed by GitHub's `Date`
- * header, see [WhitelistMaturity]). Checked at most every 3 hours with conditional GETs; on any
+ * header, see [WhitelistMaturity]), and trusted sites with the same wait. Checked at most every 3 hours with conditional GETs; on any
  * failure the last good lists stay in use. Everything is kept in SharedPreferences.
  */
 class SharedListsRepository(context: Context, scope: CoroutineScope, private val pslProvider: () -> PublicSuffixList) {
@@ -40,6 +40,11 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
         val whiteEtag: String? = null,
         val whiteLoaded: Boolean = false,
         val clock: WhitelistMaturity.Clock = WhitelistMaturity.Clock(),
+        /** GitHub trusted sites (waiting or active), with their own 24-hour clock. */
+        val remoteTrusted: List<String> = emptyList(),
+        val trustEtag: String? = null,
+        val trustLoaded: Boolean = false,
+        val trustClock: WhitelistMaturity.Clock = WhitelistMaturity.Clock(),
         /** Phone time of the last check attempt (only used to space checks and for display). */
         val lastCheckAt: Long = 0L,
         val lastError: String? = null,
@@ -54,6 +59,8 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
         /** GitHub time until the next waiting entry is active (null: not stamped with a Date yet). */
         val nextActiveInMs: Long?,
         val refused: Int,
+        val trusted: Int,
+        val trustedWaiting: Int,
     )
 
     private val app = context.applicationContext
@@ -65,6 +72,13 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
     val builtInWhitelist: List<WhitelistEntry> = runCatching {
         app.assets.open(SharedLists.BUILT_IN_ASSET).bufferedReader().use { it.readText() }
     }.getOrNull()?.let(SharedLists::parseWhitelist).orEmpty()
+
+    /** Bundled copy of the GitHub trusted-sites file. */
+    private val builtInTrusted: List<String> = runCatching {
+        app.assets.open(SharedLists.BUILT_IN_TRUSTED_ASSET).bufferedReader().use { it.readText() }
+    }.getOrNull()?.let(SharedLists::parseTrusted).orEmpty()
+
+    private fun activeTrusted(s: State) = SharedLists.activeTrusted(builtInTrusted, s.remoteTrusted, s.trustLoaded, s.trustClock)
 
     private val _state = MutableStateFlow(load())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -78,6 +92,7 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
     private fun snapshotOf(s: State): SharedListsSnapshot = SharedListsSnapshot(
         blocked = s.blocked,
         whitelist = (builtInWhitelist + s.remoteWhitelist.filter { WhitelistMaturity.isActive(s.clock, it.key) }).distinctBy { it.key },
+        trusted = activeTrusted(s),
     )
 
     fun summary(s: State = _state.value): Summary {
@@ -87,13 +102,18 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
         val refused = remote.count(guard::refuses) + builtInWhitelist.count(guard::refuses)
         val okRemote = remote.filterNot(guard::refuses)
         val (active, waiting) = okRemote.partition { WhitelistMaturity.isActive(s.clock, it.key) }
+        val psl = pslProvider()
+        val (trustable, untrustable) = (if (s.trustLoaded) s.remoteTrusted else builtInTrusted).partition { SharedLists.canTrust(it, psl) }
+        val trusted = activeTrusted(s).count { it in trustable }
         val next = waiting.mapNotNull { WhitelistMaturity.remainingMs(s.clock, it.key) }.minOrNull()
         return Summary(
             blockedCount = s.blocked.size,
             whitelisted = builtInWhitelist.count { !guard.refuses(it) } + active.size,
             waiting = waiting.size,
             nextActiveInMs = next,
-            refused = refused,
+            refused = refused + untrustable.size,
+            trusted = trusted,
+            trustedWaiting = trustable.size - trusted,
         )
     }
 
@@ -112,7 +132,7 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
     }
 
     /**
-     * Fetches both files (conditional GET, 15 s timeouts, no retries). Returns true when the check
+     * Fetches the three files (conditional GET, 15 s timeouts, no retries). Returns true when the check
      * ran. Never more than once a minute, whoever asks.
      */
     suspend fun check(): Boolean = mutex.withLock {
@@ -163,6 +183,27 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
             if (errors.none { it == "could not reach GitHub" }) errors += "could not reach GitHub"
         }
 
+        try {
+            val r = fetch(SharedLists.TRUSTED_URL, s.trustEtag.takeIf { s.trustLoaded })
+            val sites: List<String>? = when (r.code) {
+                200 -> r.body?.let(SharedLists::parseTrusted).also { if (it == null) errors += "trusted sites too large, ignored" }
+                304 -> s.remoteTrusted
+                404 -> { // no such file: only the bundled sites
+                    s = s.copy(remoteTrusted = emptyList(), trustEtag = null, trustLoaded = false, trustClock = WhitelistMaturity.update(s.trustClock, emptyList(), r.date))
+                    null
+                }
+                else -> { errors += "trusted sites: HTTP ${r.code}"; null }
+            }
+            if (sites != null) {
+                s = s.copy(
+                    remoteTrusted = sites, trustClock = WhitelistMaturity.update(s.trustClock, sites, r.date),
+                    trustEtag = if (r.code == 200) r.etag else s.trustEtag, trustLoaded = true,
+                )
+            }
+        } catch (_: Exception) {
+            if (errors.none { it == "could not reach GitHub" }) errors += "could not reach GitHub"
+        }
+
         return s.copy(lastCheckAt = System.currentTimeMillis(), lastError = errors.distinct().joinToString("; ").ifEmpty { null })
     }
 
@@ -207,7 +248,7 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
 
     private fun load(): State = runCatching {
         val p = prefs
-        val firstSeen = p.getString(K_FIRST_SEEN, "").orEmpty().lineSequence().mapNotNull { line ->
+        fun firstSeen(name: String) = p.getString(name, "").orEmpty().lineSequence().mapNotNull { line ->
             val key = line.substringBefore('\t')
             val ms = line.substringAfter('\t', "").toLongOrNull()
             if (key.isEmpty() || ms == null) null else key to ms
@@ -219,7 +260,11 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
             remoteWhitelist = p.getString(K_WHITE, "").orEmpty().lines().mapNotNull { SharedLists.parseWhitelistEntry(it) },
             whiteEtag = p.getString(K_WHITE_ETAG, null),
             whiteLoaded = p.getBoolean(K_WHITE_LOADED, false),
-            clock = WhitelistMaturity.Clock(firstSeen, p.getLong(K_LATEST_DATE, 0L)),
+            clock = WhitelistMaturity.Clock(firstSeen(K_FIRST_SEEN), p.getLong(K_LATEST_DATE, 0L)),
+            remoteTrusted = p.getString(K_TRUST, "").orEmpty().lines().filter { it.isNotBlank() },
+            trustEtag = p.getString(K_TRUST_ETAG, null),
+            trustLoaded = p.getBoolean(K_TRUST_LOADED, false),
+            trustClock = WhitelistMaturity.Clock(firstSeen(K_TRUST_FIRST_SEEN), p.getLong(K_TRUST_LATEST_DATE, 0L)),
             lastCheckAt = p.getLong(K_LAST_CHECK, 0L),
             lastError = p.getString(K_LAST_ERROR, null),
         )
@@ -235,6 +280,11 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
             .putBoolean(K_WHITE_LOADED, s.whiteLoaded)
             .putString(K_FIRST_SEEN, s.clock.firstSeen.entries.joinToString("\n") { "${it.key}\t${it.value}" })
             .putLong(K_LATEST_DATE, s.clock.latestServerDate)
+            .putString(K_TRUST, s.remoteTrusted.joinToString("\n"))
+            .putString(K_TRUST_ETAG, s.trustEtag)
+            .putBoolean(K_TRUST_LOADED, s.trustLoaded)
+            .putString(K_TRUST_FIRST_SEEN, s.trustClock.firstSeen.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+            .putLong(K_TRUST_LATEST_DATE, s.trustClock.latestServerDate)
             .putLong(K_LAST_CHECK, s.lastCheckAt)
             .putString(K_LAST_ERROR, s.lastError)
             .apply()
@@ -250,6 +300,11 @@ class SharedListsRepository(context: Context, scope: CoroutineScope, private val
         const val K_WHITE_LOADED = "white_loaded"
         const val K_FIRST_SEEN = "white_first_seen"
         const val K_LATEST_DATE = "white_latest_date"
+        const val K_TRUST = "trusted"
+        const val K_TRUST_ETAG = "trust_etag"
+        const val K_TRUST_LOADED = "trust_loaded"
+        const val K_TRUST_FIRST_SEEN = "trust_first_seen"
+        const val K_TRUST_LATEST_DATE = "trust_latest_date"
         const val K_LAST_CHECK = "last_check"
         const val K_LAST_ERROR = "last_error"
         const val MIN_GAP_MS = 60_000L

@@ -88,6 +88,7 @@ class BlockingEngine(
                 contentScan = inp.settings.contentSensitivity.takeIf { inp.settings.contentScan },
                 sharedBlocked = inp.shared.blocked,
                 whitelist = inp.shared.whitelist,
+                trusted = inp.shared.trusted,
             ),
             LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault()),
             psl,

@@ -642,7 +642,7 @@ class ShieldAccessibilityService : AccessibilityService() {
      * but at most every [SCAN_INTERVAL_MS] and [MAX_SCANS_PER_URL] times in total.
      */
     private fun maybeScanPage(pkg: String, root: AccessibilityNodeInfo, url: String, policy: ActivePolicy, sensitivity: ContentSensitivity, now: Long) {
-        if (policy.isAllowlisted(url) || BuiltInLists.isShieldHeroSite(url)) return
+        if (policy.isAllowlisted(url) || policy.isTrusted(url) || BuiltInLists.isShieldHeroSite(url)) return
         val host = policy.rootDomain(url) ?: return
         if (url != scanUrl) { scanUrl = url; scanCount = 0; lastScanAt = 0L }
         if (scanInFlight || scanCount >= MAX_SCANS_PER_URL || now - lastScanAt < SCAN_INTERVAL_MS) return
@@ -673,7 +673,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         if (!general) {
             // Remember the site so it is blocked instantly next time (and by the DNS filter too).
             c.scope.launch {
-                c.db.ruleDao().insert(RuleEntity(type = RuleType.DOMAIN, value = host, label = AUTO_LABEL))
+                c.db.ruleDao().insert(RuleEntity(type = RuleType.DOMAIN, value = host, label = Rule.AUTO_LABEL))
             }
         }
         val terms = verdict.strongTerms.size
@@ -1480,7 +1480,6 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val REDDIT_SAFE_MENU_MS = 4_000L
         private const val REDDIT_SAFE_OPEN_MS = 500L
         private const val REDDIT_SAFE_MAX_TRIES = 3
-        const val AUTO_LABEL = "Auto-detected: explicit page text"
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
 

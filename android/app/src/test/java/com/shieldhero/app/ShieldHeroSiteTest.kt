@@ -21,6 +21,6 @@ class ShieldHeroSiteTest {
     }
 
     @Test fun dnsFallbackIsTheFamilyFilter() {
-        assertEquals("1.1.1.3", FilteredDns.DEFAULT)
+        assertEquals("94.140.14.15", FilteredDns.DEFAULT)
     }
 }

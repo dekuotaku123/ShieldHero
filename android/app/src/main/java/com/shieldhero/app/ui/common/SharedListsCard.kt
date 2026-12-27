@@ -92,6 +92,10 @@ fun SharedListsRow(repo: SharedListsRepository, modifier: Modifier = Modifier) {
                     style = small, color = muted,
                 )
             }
+            summary?.let { s ->
+                val waiting = if (s.trustedWaiting > 0) " (${s.trustedWaiting} waiting)" else ""
+                Text("${s.trusted} trusted ${if (s.trusted == 1) "site" else "sites"}$waiting", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text("From ${SharedLists.SOURCE_LABEL}", style = MaterialTheme.typography.labelSmall, color = muted)
         }
         TextButton(
