@@ -446,7 +446,7 @@ private fun LazyListScope.appsSection(
                             val used = usedToday[r.value]
                             if (used == null) "${minutesLabel(r.quotaMinutes)} a day"
                             else if (used >= r.quotaMinutes) "Time's up: ${minutesLabel(r.quotaMinutes)} used today · resets at midnight"
-                            else "$used of ${minutesLabel(r.quotaMinutes)} used today · resets at midnight"
+                            else "${minutesLabel(used)} of ${minutesLabel(r.quotaMinutes)} used today · resets at midnight"
                         } else "Always blocked",
                         style = MaterialTheme.typography.labelLarge, color = TaskCards.Ink,
                     )
@@ -521,6 +521,7 @@ internal fun coverageNote(pkg: String, chatsFree: Boolean): String? {
 }
 
 internal fun minutesLabel(minutes: Int): String = when {
+    minutes <= 0 -> "0 min"
     minutes % 60 == 0 -> if (minutes == 60) "1 hour" else "${minutes / 60} hours"
     minutes > 60 -> "${minutes / 60} h ${minutes % 60} min"
     else -> "$minutes min"

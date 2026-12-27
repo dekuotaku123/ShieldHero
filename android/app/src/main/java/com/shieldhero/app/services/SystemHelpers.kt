@@ -4,6 +4,7 @@ import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import com.shieldhero.app.domain.ForegroundTime
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -316,34 +317,42 @@ class UsageTracker(private val context: Context) {
     /**
      * Minutes used today against the scroll limit of [rulePackage]: the system's count for every known
      * version of the app (Instagram + Instagram Lite + ...), plus the time ShieldHero timed itself
-     * (the website, unknown clients, and, when [messagesFree], everything except the chats).
-     * With [messagesFree] the system's count is left out, as it can't tell chats from the feed.
+     * (the website, unknown clients). With [messagesFree], time seen in the chats is taken off the
+     * system's count (see [feedMs]).
      * The system part is cached for [maxAgeMs]; the self-timed part is always current.
      */
     fun limitMinutesToday(rulePackage: String, messagesFree: Boolean, now: Long = System.currentTimeMillis(), maxAgeMs: Long = 30_000): Int {
-        val system = if (messagesFree) 0L else {
-            val cached = limitCache[rulePackage]?.takeIf { now - it.at < maxAgeMs }
-            cached?.ms ?: run {
-                val pkgs = com.shieldhero.app.domain.AppFamilies.forPackage(rulePackage)?.packages ?: setOf(rulePackage)
-                val fg = foregroundMsToday(now)
-                pkgs.sumOf { p -> recordToday(p, fg[p] ?: 0L, now) }.also { limitCache[rulePackage] = CachedMs(now, it) }
-            }
+        val system = limitCache[rulePackage]?.takeIf { now - it.at < maxAgeMs }?.ms ?: run {
+            val pkgs = com.shieldhero.app.domain.AppFamilies.forPackage(rulePackage)?.packages ?: setOf(rulePackage)
+            val fg = foregroundMsToday(now)
+            pkgs.sumOf { p -> recordToday(p, fg[p] ?: 0L, now) }.also { limitCache[rulePackage] = CachedMs(now, it) }
         }
-        return ((system + extraMsToday(rulePackage, now)) / 60_000).toInt()
+        val app = if (messagesFree) feedMs(system, timedMsToday(Timed.CHAT, rulePackage, now), timedMsToday(Timed.FEED, rulePackage, now)) else system
+        return ((app + timedMsToday(Timed.EXTRA, rulePackage, now)) / 60_000).toInt()
     }
 
-    /** Adds time ShieldHero measured itself (website, unknown client, feed time) to [rulePackage]'s count today. */
+    /** Time ShieldHero measures itself. (The key "x_" was used up to 1.5.7, for extra and feed time mixed.) */
+    enum class Timed(internal val prefix: String) {
+        /** The website and unknown clients, which the system's count for the app doesn't include. */
+        EXTRA("e_"),
+        /** Chats and feed in the app itself, for limits where messages don't count. */
+        CHAT("c_"),
+        FEED("f_"),
+    }
+
+    /** Adds time ShieldHero measured itself to [rulePackage]'s count today. */
     @Synchronized
-    fun addTimedMs(rulePackage: String, ms: Long, now: Long = System.currentTimeMillis()) {
+    fun addTimedMs(kind: Timed, rulePackage: String, ms: Long, now: Long = System.currentTimeMillis()) {
         if (ms <= 0) return
         ensureToday(now)
-        ledger.edit().putLong("x_$rulePackage", ledger.getLong("x_$rulePackage", 0L) + ms).apply()
+        val key = kind.prefix + rulePackage
+        ledger.edit().putLong(key, ledger.getLong(key, 0L) + ms).apply()
     }
 
     @Synchronized
-    fun extraMsToday(rulePackage: String, now: Long = System.currentTimeMillis()): Long {
+    private fun timedMsToday(kind: Timed, rulePackage: String, now: Long): Long {
         ensureToday(now)
-        return ledger.getLong("x_$rulePackage", 0L)
+        return ledger.getLong(kind.prefix + rulePackage, 0L)
     }
 
     private fun ensureToday(now: Long) {
@@ -367,6 +376,13 @@ class UsageTracker(private val context: Context) {
 
     companion object {
         /**
+         * App time that uses up a "messages don't count" limit: everything the system counted except
+         * the time seen in chats. So time ShieldHero couldn't watch (service stopped, limit set later
+         * in the day) counts as feed. Without usage access, its own feed timer is all there is.
+         */
+        fun feedMs(systemMs: Long, chatMs: Long, timedFeedMs: Long): Long = maxOf(systemMs - chatMs, timedFeedMs)
+
+        /**
          * New ledger total from the previous total (-1 = no reading yet today), the previous system
          * reading and the current system reading.
          */
@@ -383,21 +399,21 @@ class UsageTracker(private val context: Context) {
         if (!Permissions.hasUsageAccess(context)) return emptyMap()
         val usm = context.getSystemService(UsageStatsManager::class.java)
         val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val events = usm.queryEvents(start, now)
-        val totals = HashMap<String, Long>()
-        val resumedAt = HashMap<String, Long>()
+        val events = usm.queryEvents(start, now) ?: return emptyMap()
         val e = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            when (e.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> resumedAt[e.packageName] = e.timeStamp
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                    val s = resumedAt.remove(e.packageName) ?: continue
-                    totals[e.packageName] = (totals[e.packageName] ?: 0L) + (e.timeStamp - s)
-                }
+        val seq = sequence {
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                val type = when (e.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundTime.Type.RESUMED
+                    UsageEvents.Event.ACTIVITY_PAUSED -> ForegroundTime.Type.PAUSED
+                    UsageEvents.Event.ACTIVITY_STOPPED -> ForegroundTime.Type.STOPPED
+                    UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> ForegroundTime.Type.DEVICE_OFF
+                    else -> null
+                } ?: continue
+                yield(ForegroundTime.Event(type, e.packageName.orEmpty(), e.className.orEmpty(), e.timeStamp))
             }
         }
-        resumedAt.forEach { (pkg, s) -> totals[pkg] = (totals[pkg] ?: 0L) + (now - s) }
-        return totals
+        return ForegroundTime.totals(seq, start, now)
     }
 }

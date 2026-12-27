@@ -221,8 +221,9 @@ class ShieldAccessibilityService : AccessibilityService() {
      * What a blocklist or Scroll limit rule applies to on screen: an app (or another version of it,
      * like Instagram Lite), or its website in a browser ([browserPkg] set).
      *  - [selfTimed]: ShieldHero times it itself, because the system's per-app count can't (website,
-     *    a client only recognised by name, or [messagesFree], where chats must not count).
-     *  - [messagesFree]: the limit only counts feed time; chats stay open when it runs out.
+     *    or a client only recognised by name).
+     *  - [messagesFree]: the limit only counts feed time; chats stay open when it runs out. Chat time in the
+     *    app is timed by ShieldHero and taken off the system's count.
      */
     private data class LimitTarget(
         val rule: Rule,
@@ -243,7 +244,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         val messagesFree = rule.quotaMinutes > 0 && family?.messagesCanBeFree == true && rule.value in settings.messagesFreeLimits
         val viaName = rule.value != pkg && family != null && AppFamilies.isLabelOnlyMember(pkg, family)
         val name = if (rule.value == pkg) label else family?.title ?: label
-        return LimitTarget(rule, name, messagesFree, selfTimed = viaName || messagesFree)
+        return LimitTarget(rule, name, messagesFree, selfTimed = viaName)
     }
 
     private fun webTarget(browserPkg: String, url: String, policy: ActivePolicy, settings: AppSettings): LimitTarget? {
@@ -301,7 +302,8 @@ class ShieldAccessibilityService : AccessibilityService() {
         stack.addLast(root)
         var visited = 0
         var chat = false
-        while (stack.isNotEmpty() && visited < 600) {
+        while (stack.isNotEmpty()) {
+            if (visited >= CHAT_MAX_NODES) return false // not fully read: a feed may be further on
             val n = stack.removeLast()
             visited++
             if (n.isVisibleToUser) {
@@ -392,7 +394,7 @@ class ShieldAccessibilityService : AccessibilityService() {
 
     /**
      * While something with a scroll limit is on screen, look again every [LIMIT_TICK_MS]: time
-     * ShieldHero measures itself (website, chats-free feed time, unknown clients) is added up, and
+     * ShieldHero measures itself (website, chats, unknown clients) is added up, and
      * the thing is blocked the moment the shared allowance runs out, not only when it is next opened.
      * Stops when it leaves the screen or the screen turns off; the next event starts it again.
      */
@@ -408,9 +410,14 @@ class ShieldAccessibilityService : AccessibilityService() {
             if (front == null) { watchKey = null; return }
             val (t, counting) = front
             if (t.key != key) { watchKey = null; startLimitWatch(t); return }
-            if (t.selfTimed && counting) {
+            val kind = when {
+                t.selfTimed -> if (counting) UsageTracker.Timed.EXTRA else null
+                t.messagesFree -> if (counting) UsageTracker.Timed.FEED else UsageTracker.Timed.CHAT
+                else -> null
+            }
+            if (kind != null) {
                 val usage = applicationContext.container.usage
-                worker.execute { runCatching { usage.addTimedMs(key, elapsed, now) } }
+                worker.execute { runCatching { usage.addTimedMs(kind, key, elapsed, now) } }
             }
             checkLimit(t, now, announce = false)
             handler.postDelayed(this, LIMIT_TICK_MS)
@@ -1447,6 +1454,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val OTHER_WINDOWS_MS = 1_000L
         private const val LIMIT_TICK_MS = 5_000L
         private const val CHAT_DECIDE_MS = 300L
+        private const val CHAT_MAX_NODES = 1_500
         private const val LOW_TIME_MIN = 5
         private const val ACT_GAP_MS = 400L
         private const val PERM_CHECK_MS = 5_000L
