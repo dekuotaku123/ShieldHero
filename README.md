@@ -69,6 +69,7 @@
 - 🔒 SafeSearch always on
 - 🎬 Blocks Shorts, Reels and other short-video feeds
 - ⏱️ Focus sessions, schedules and daily app limits
+- 💳 Makes way for UPI and bank apps ([one-time setup](android/README.md#apps-and-feeds))
 - 🟠 Reddit NSFW guard, in the app and the browser
 - 🔒 Strict Mode: a fixed 48-hour lock
 - 🔄 **Updates itself** from GitHub Releases
@@ -117,11 +118,11 @@
 
 ```mermaid
 flowchart LR
-    U([🙋 You open a site]) --> B{🧩 Browser<br/>extension}
+    U([🙋 You open a site]) --> B{🧩 Browser<br/>check}
     B -- keyword or<br/>your blocklist --> X[🚫 Access Denied]
-    B -- looks fine --> D{🔐 Locked DNS<br/>+ local filter}
+    B -- looks fine --> D{🔐 Local<br/>DNS filter}
     D -- adult site or<br/>subdomain --> X
-    D -- clean --> C{☁️ Cloudflare<br/>Family 1.1.1.3}
+    D -- clean --> C{☁️ Family DNS<br/>resolver}
     C -- adult --> X
     C -- clean --> OK([✅ Page loads])
 
@@ -134,6 +135,11 @@ flowchart LR
     class X block
     class OK ok
 ```
+
+| | Browser check | DNS filter | Family DNS resolver |
+|---|---|---|---|
+| 📱 Android | Accessibility service | Optional, a local VPN | AdGuard Family by default; you can pick another |
+| 🪟 Windows, 🐧 Linux | Browser extension | Hosts file on Windows, local filter on Linux; DNS settings locked | Cloudflare for Families (1.1.1.3) |
 
 Each layer catches what the one before it misses. Removing any of them on impulse is made slow on purpose.
 
