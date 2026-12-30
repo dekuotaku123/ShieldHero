@@ -4,6 +4,8 @@ package com.shieldhero.app.domain
  * "Safe apps" are skipped by every on-screen filter (app blocking, page scanning, browser
  * blocking, Reddit/feeds guards) and bypass the DNS filter.
  *
+ * A block or daily limit the user put on the same app still applies: it is the more specific choice.
+ *
  * Because a safe app is a hole in protection, adding one only takes effect after a
  * [COOLDOWN_MS] wait, unless an accountability partner approves it with their code.
  * Removing an app from the list re-enables filtering immediately.
@@ -29,6 +31,10 @@ object SafeApps {
 
     fun activePackages(raw: Set<String>, now: Long): Set<String> =
         parse(raw).filter { it.isActive(now) }.map { it.packageName }.toSet()
+
+    /** Whether [pkg] is left alone completely: an active safe app without a block or limit of its own. */
+    fun isExempt(entries: List<Entry>, pkg: String, now: Long, hasAppRule: () -> Boolean): Boolean =
+        entries.any { it.packageName == pkg && it.isActive(now) } && !hasAppRule()
 
     /** Settings screens (tamper guard) and ShieldHero itself can never be exempted. */
     fun canBeSafe(pkg: String, ownPackage: String): Boolean =

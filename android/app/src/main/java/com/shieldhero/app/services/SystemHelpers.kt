@@ -327,7 +327,9 @@ class UsageTracker(private val context: Context) {
             val fg = foregroundMsToday(now)
             pkgs.sumOf { p -> recordToday(p, fg[p] ?: 0L, now) }.also { limitCache[rulePackage] = CachedMs(now, it) }
         }
-        val app = if (messagesFree) feedMs(system, timedMsToday(Timed.CHAT, rulePackage, now), timedMsToday(Timed.FEED, rulePackage, now)) else system
+        val chat = timedMsToday(Timed.CHAT, rulePackage, now)
+        val other = timedMsToday(Timed.FEED, rulePackage, now) + timedMsToday(Timed.APP, rulePackage, now)
+        val app = if (messagesFree) feedMs(system, chat, other) else appMs(system, chat + other)
         return ((app + timedMsToday(Timed.EXTRA, rulePackage, now)) / 60_000).toInt()
     }
 
@@ -338,6 +340,8 @@ class UsageTracker(private val context: Context) {
         /** Chats and feed in the app itself, for limits where messages don't count. */
         CHAT("c_"),
         FEED("f_"),
+        /** The app itself, for ordinary limits: the backup for when the system's count is missing. */
+        APP("a_"),
     }
 
     /** Adds time ShieldHero measured itself to [rulePackage]'s count today. */
@@ -375,6 +379,12 @@ class UsageTracker(private val context: Context) {
     }
 
     companion object {
+        /**
+         * App time that uses up an ordinary limit. Without usage access the system reports nothing, and
+         * the limit would never run out: ShieldHero's own timer then decides.
+         */
+        fun appMs(systemMs: Long, timedMs: Long): Long = maxOf(systemMs, timedMs)
+
         /**
          * App time that uses up a "messages don't count" limit: everything the system counted except
          * the time seen in chats. So time ShieldHero couldn't watch (service stopped, limit set later

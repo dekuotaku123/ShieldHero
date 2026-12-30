@@ -65,6 +65,8 @@ object PermissionWatchdog {
         val vpnWanted = context.container.engine.settings()?.vpnEnabled == true
         return items.filter { item ->
             item !in granted && item.name !in excused && when (item) {
+                // Off on purpose while a payment app is open; PaymentPause switches it back on.
+                SetupItem.ACCESSIBILITY -> !PaymentPause.isPaused(context)
                 SetupItem.VPN -> vpnWanted
                 SetupItem.AUTOSTART -> XiaomiAutostart.state(context) == XiaomiAutostart.State.DENIED || item.name in seen
                 else -> item.required || item.name in seen

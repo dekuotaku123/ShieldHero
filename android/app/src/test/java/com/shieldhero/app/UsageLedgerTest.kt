@@ -19,6 +19,12 @@ class UsageLedgerTest {
         assertEquals(33 * min, total)
     }
 
+    @Test fun limitStillRunsOutWithoutUsageAccess() {
+        assertEquals(180 * min, UsageTracker.appMs(systemMs = 0, timedMs = 180 * min))
+        // Both counts cover the same time: never added together.
+        assertEquals(100 * min, UsageTracker.appMs(systemMs = 100 * min, timedMs = 90 * min))
+    }
+
     @Test fun sameReadingAddsNothing() {
         assertEquals(12 * min, UsageTracker.nextTotal(12 * min, 12 * min, 12 * min))
     }

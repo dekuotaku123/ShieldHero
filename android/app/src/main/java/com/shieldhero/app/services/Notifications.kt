@@ -26,6 +26,7 @@ object Notifications {
     const val ID_SCHEDULE = 1003
     const val ID_SUMMARY = 1004
     const val ID_MILESTONE = 1005
+    const val ID_PAYMENT = 1102
     const val ID_UPDATE = 1101 // 1006 and up belong to PermissionWatchdog
 
     fun createChannels(context: Context) {

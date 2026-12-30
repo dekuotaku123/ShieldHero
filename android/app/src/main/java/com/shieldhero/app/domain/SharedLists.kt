@@ -42,7 +42,7 @@ data class SharedListsSnapshot(
     val blocked: List<String> = emptyList(),
     /** Built-in whitelist plus GitHub entries whose 24-hour wait is over (adult refusal is applied later). */
     val whitelist: List<WhitelistEntry> = emptyList(),
-    /** Trusted sites whose wait is over: no page-text check (adult refusal is applied later). */
+    /** Trusted sites whose wait is over: never blocked as a whole for explicit text (adult refusal is applied later). */
     val trusted: List<String> = emptyList(),
 ) {
     companion object { val EMPTY = SharedListsSnapshot() }

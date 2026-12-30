@@ -25,7 +25,7 @@ data class PolicyInputs(
     val sharedBlocked: List<String> = emptyList(),
     /** Built-in + matured GitHub whitelist entries ("name only" exemption from word rules). */
     val whitelist: List<WhitelistEntry> = emptyList(),
-    /** Shared trusted sites: no page-text check, and blocks it added by itself don't apply. */
+    /** Shared trusted sites: the page-text check closes explicit pages there but never blocks the whole site. */
     val trusted: List<String> = emptyList(),
 )
 
@@ -50,7 +50,14 @@ class ActivePolicy(
     private val whitelist: WhitelistMatcher = WhitelistMatcher(emptyList()),
     private val trustedMatcher: DomainMatcher? = null,
 ) {
-    /** True for a shared trusted site: its page text is not checked. Every other rule still applies. */
+    /**
+     * Whether an explicit page at [url] gets its whole site blocked. On general-purpose sites
+     * (Reddit, Google, ...) and shared trusted sites only the page itself is closed.
+     */
+    fun blocksWholeSite(url: String): Boolean =
+        !isTrusted(url) && rootDomain(url)?.let { BuiltInLists.isGeneralPurpose(it) } != true
+
+    /** True for a shared trusted site (see [blocksWholeSite]). Every other rule still applies there. */
     fun isTrusted(url: String): Boolean = trustedMatcher?.isBlocked(url) == true // "blocked" = on the list
 
     /** True when the user explicitly allow-listed this URL's domain; such pages are never content-scanned. */

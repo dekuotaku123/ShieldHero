@@ -51,6 +51,15 @@ class TrustedSitesTest {
         assertEquals(BlockKind.KEYWORD, policy(listOf(site), listOf(word)).checkUrl("https://subtitlecat.com/?q=porn")?.kind)
     }
 
+    @Test fun explicitPagesNeverBlockATrustedOrGeneralSiteAsAWhole() {
+        val p = policy(listOf(site), emptyList())
+        assertFalse(p.blocksWholeSite(url))
+        assertFalse(p.isAllowlisted(url)) // so its pages are still scanned
+        assertFalse(p.blocksWholeSite("https://old.reddit.com/r/x"))
+        assertTrue(p.blocksWholeSite("https://other.example.com/"))
+        assertTrue(policy(emptyList(), emptyList()).blocksWholeSite(url))
+    }
+
     @Test fun trustingASubdomainDoesNotUnblockTheWholeSite() =
         assertEquals(BlockKind.DOMAIN, policy(listOf("a.example.com"), listOf(auto("example.com"))).checkUrl("https://example.com/")?.kind)
 

@@ -19,6 +19,10 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Granted once over adb: lets PaymentPause switch the accessibility service off for a payment app and back on. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Needed to list installed apps in the app picker (personal-use build, not a Play listing). -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -93,6 +97,15 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started focus timer that keeps app blocking active for the session." />
+        </service>
+
+        <service
+            android:name=".services.PaymentPauseService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Watches for the user leaving a payment app, to switch app blocking back on." />
         </service>
 
         <receiver

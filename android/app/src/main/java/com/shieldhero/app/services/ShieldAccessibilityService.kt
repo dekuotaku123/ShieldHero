@@ -97,6 +97,15 @@ class ShieldAccessibilityService : AccessibilityService() {
         _running.value = true
         worker.execute { runCatching { applicationContext.container.installedApps.browserPackages() } } // warm the cache
         applicationContext.container.clones.startWatching()
+        // Back on after a payment: the app opened meanwhile sent its events before this service ran.
+        handler.postDelayed({
+            val pkg = rootInActiveWindow?.packageName?.toString() ?: return@postDelayed
+            if (pkg == packageName || isSafeApp(pkg) || pkg in PaymentPause.packages(this)) return@postDelayed
+            if (pkg != SYSTEM_UI) frontPkg = pkg
+            onForegroundApp(pkg)
+            scheduleContentCheck(pkg, 0)
+            if (pkg in BuiltInLists.settingsPackages) startSettingsWatch()
+        }, 300)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -122,6 +131,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         event ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pauseForPayment(pkg)) return
         if (isSafeApp(pkg)) return
         if (pkg == SYSTEM_UI && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             isUserSwitcher(event) && guardActive(System.currentTimeMillis())
@@ -164,16 +174,29 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** A payment app opened: switch this service off until it is left. Not for one the user blocked or limited. */
+    private fun pauseForPayment(pkg: String): Boolean {
+        if (!PaymentPause.canPause(this) || pkg !in PaymentPause.packages(this)) return false
+        val c = applicationContext.container
+        val now = System.currentTimeMillis()
+        if (c.engine.protectionActive(now) && c.engine.policy(now)?.appRuleFor(pkg, c.installedApps.label(pkg)) != null) return false
+        return PaymentPause.begin(this, pkg)
+    }
+
     private var safeRaw: Set<String>? = null
     private var safeParsed: List<com.shieldhero.app.domain.SafeApps.Entry> = emptyList()
 
-    /** Active safe apps are exempt from every on-screen filter. */
-    private fun isSafeApp(pkg: String): Boolean {
+    /** Active safe apps are exempt from every on-screen filter, except a block or limit on the app itself. */
+    private fun isSafeApp(pkg: String): Boolean = isSafeListed(pkg) {
+        val c = applicationContext.container
+        c.engine.policy()?.appRuleFor(pkg, c.installedApps.label(pkg)) != null
+    }
+
+    private fun isSafeListed(pkg: String, hasAppRule: () -> Boolean = { false }): Boolean {
         val raw = applicationContext.container.engine.settings()?.safeApps ?: return false
         if (raw.isEmpty()) return false
         if (raw !== safeRaw) { safeRaw = raw; safeParsed = com.shieldhero.app.domain.SafeApps.parse(raw) }
-        val now = System.currentTimeMillis()
-        return safeParsed.any { it.packageName == pkg && it.isActive(now) }
+        return com.shieldhero.app.domain.SafeApps.isExempt(safeParsed, pkg, System.currentTimeMillis(), hasAppRule)
     }
 
     // ---- App blocking ------------------------------------------------------------------------
@@ -413,7 +436,7 @@ class ShieldAccessibilityService : AccessibilityService() {
             val kind = when {
                 t.selfTimed -> if (counting) UsageTracker.Timed.EXTRA else null
                 t.messagesFree -> if (counting) UsageTracker.Timed.FEED else UsageTracker.Timed.CHAT
-                else -> null
+                else -> UsageTracker.Timed.APP // counts only if the system's own count is lower or missing
             }
             if (kind != null) {
                 val usage = applicationContext.container.usage
@@ -574,6 +597,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         val policy = engine.policy(now) ?: return
         // A blocked app (or one whose scroll limit is used up) that is still on screen: close it now.
         appTarget(pkg, policy, settings)?.let { t -> if (enforceTarget(t, now) { isOnChats(pkg, root) }) return }
+        if (isSafeListed(pkg)) return // a safe app with time left on its limit: nothing else is filtered
 
         val knownIds = BuiltInLists.browserUrlBarIds[pkg]
         if (knownIds != null || pkg in c.installedApps.browserPackages(now)) {
@@ -642,7 +666,7 @@ class ShieldAccessibilityService : AccessibilityService() {
      * but at most every [SCAN_INTERVAL_MS] and [MAX_SCANS_PER_URL] times in total.
      */
     private fun maybeScanPage(pkg: String, root: AccessibilityNodeInfo, url: String, policy: ActivePolicy, sensitivity: ContentSensitivity, now: Long) {
-        if (policy.isAllowlisted(url) || policy.isTrusted(url) || BuiltInLists.isShieldHeroSite(url)) return
+        if (policy.isAllowlisted(url) || BuiltInLists.isShieldHeroSite(url)) return
         val host = policy.rootDomain(url) ?: return
         if (url != scanUrl) { scanUrl = url; scanCount = 0; lastScanAt = 0L }
         if (scanInFlight || scanCount >= MAX_SCANS_PER_URL || now - lastScanAt < SCAN_INTERVAL_MS) return
@@ -655,7 +679,7 @@ class ShieldAccessibilityService : AccessibilityService() {
                 // count as an explicit word; every other word on the page still does.
                 val text = policy.textForWordChecks(url, collectText(root, maxNodes = 3_000, maxChars = 60_000))
                 val verdict = AdultContentClassifier.classify(text, sensitivity, policy.allowedKeywords)
-                if (verdict.explicit) handler.post { onExplicitPage(pkg, url, host, verdict) }
+                if (verdict.explicit) handler.post { onExplicitPage(pkg, url, host, verdict, wholeSite = policy.blocksWholeSite(url)) }
             } catch (_: Exception) {
                 // Nodes can go stale while the page changes; the next event retries.
             } finally {
@@ -664,20 +688,20 @@ class ShieldAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun onExplicitPage(pkg: String, url: String, host: String, verdict: AdultContentClassifier.Verdict) {
+    /** Closes an explicit page. [wholeSite]: also block the site from now on (not for general-purpose or trusted sites). */
+    private fun onExplicitPage(pkg: String, url: String, host: String, verdict: AdultContentClassifier.Verdict, wholeSite: Boolean) {
         if (url != scanUrl) return // user already navigated away
         if (rootInActiveWindow?.packageName?.toString() != pkg) return // browser no longer in front; re-checked on return
         scanCount = MAX_SCANS_PER_URL
         val c = applicationContext.container
-        val general = BuiltInLists.isGeneralPurpose(host)
-        if (!general) {
+        if (wholeSite) {
             // Remember the site so it is blocked instantly next time (and by the DNS filter too).
             c.scope.launch {
                 c.db.ruleDao().insert(RuleEntity(type = RuleType.DOMAIN, value = host, label = Rule.AUTO_LABEL))
             }
         }
         val terms = verdict.strongTerms.size
-        escapeWeb(pkg, BlockHit(BlockKind.CONTENT, host, if (general) "This page's text looks explicit" else "Explicit text detected on this site ($terms explicit terms)"))
+        escapeWeb(pkg, BlockHit(BlockKind.CONTENT, host, if (wholeSite) "Explicit text detected on this site ($terms explicit terms)" else "This page's text looks explicit"))
     }
 
     /**

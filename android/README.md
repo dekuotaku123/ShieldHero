@@ -24,7 +24,8 @@ Requires Android 8.0 (API 26) or newer. Tested on an Android 17 emulator and wri
 - Block apps outright or give them a daily time limit.
 - Block short-video feeds inside apps (YouTube Shorts, Instagram and Facebook Reels, Snapchat Spotlight, X video, TikTok), plus custom view-id rules.
 - **Reddit NSFW guard**: skips posts tagged NSFW and backs out of NSFW posts, videos, search results and 18+ communities. It keeps Safe Search and "Blur mature images" on and "Show mature content" off, blocks explicit searches, and covers reddit.com in browsers.
-- **Safe apps**: apps that are never filtered. A new safe app only takes effect after a 2-day cooldown, or immediately with an accountability partner's code.
+- **Safe apps**: apps that are never filtered. A new safe app only takes effect after a 2-day cooldown, or immediately with an accountability partner's code. An app that is also on the blocklist or Scroll limit is still blocked or limited.
+- **Payment apps**: UPI and bank apps refuse to run while an accessibility service is on. ShieldHero can switch its own off while one is open and back on when you leave it. This needs Usage access and one command, once, from a computer: `adb shell pm grant com.shieldhero.app android.permission.WRITE_SECURE_SETTINGS`.
 
 ### Keywords
 - Keyword blocking with a built-in word list, including 100 performer names.

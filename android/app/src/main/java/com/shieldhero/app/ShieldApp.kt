@@ -17,6 +17,8 @@ class ShieldApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         Notifications.createChannels(this)
+        // A payment pause cut short (process killed, reboot): switch the accessibility service back on.
+        com.shieldhero.app.services.PaymentPause.switchOn(this)
         WorkScheduler.ensureScheduled(this)
         // Strict Mode locks are capped at 2 days; shorten any longer lock from an older version.
         container.scope.launch {

@@ -7,6 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SafeAppsTest {
+    @Test fun aLimitOnASafeAppStillApplies() {
+        val e = SafeApps.parse(setOf("com.instagram.android|0"))
+        assertTrue(SafeApps.isExempt(e, "com.instagram.android", 1) { false })
+        assertFalse(SafeApps.isExempt(e, "com.instagram.android", 1) { true })
+        assertFalse(SafeApps.isExempt(e, "other.app", 1) { false })
+    }
+
     private val t0 = 1_000_000_000_000L
     private val day = 24L * 60 * 60 * 1000
 

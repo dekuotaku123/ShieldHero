@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -34,11 +35,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +51,7 @@ import com.shieldhero.app.domain.SafeApps
 import com.shieldhero.app.domain.model.ContentSensitivity
 import com.shieldhero.app.services.InstalledApp
 import com.shieldhero.app.services.InstalledAppsRepository
+import com.shieldhero.app.services.PaymentPause
 import com.shieldhero.app.ui.blocklist.BlocklistViewModel
 import com.shieldhero.app.ui.common.AppIcon
 import com.shieldhero.app.ui.common.BentoCard
@@ -57,7 +61,9 @@ import com.shieldhero.app.ui.common.StatusPill
 import com.shieldhero.app.ui.common.SwitchRow
 import com.shieldhero.app.ui.common.UnlockGateController
 import com.shieldhero.app.ui.theme.LocalStatusColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * "Web & app protection" block shown at the top of Settings: page-text scanning, SafeSearch,
@@ -181,12 +187,15 @@ fun LazyListScope.protectionSection(
         }
     }
 
+    // ---- Payment apps -------------------------------------------------------------------------
+    item { PaymentAppsCard(repo, now) }
+
     // ---- Safe apps ----------------------------------------------------------------------------
     item {
         BentoCard(Modifier.fillMaxWidth().testTag("safe_apps_card")) {
             Text("Safe apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp))
             Text(
-                "Never filtered: no blocking, page scanning or DNS filtering. A new safe app only takes effect after a 2-day cooldown, or immediately with an accountability partner's code.",
+                "Never filtered: no page scanning, feed or DNS filtering. An app you also put on your blocklist or Scroll limit is still blocked or limited. A new safe app only takes effect after a 2-day cooldown, or immediately with an accountability partner's code.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp, top = 2.dp, bottom = 4.dp),
             )
@@ -212,6 +221,45 @@ fun LazyListScope.protectionSection(
                 Icon(Icons.Rounded.Add, null)
                 Spacer(Modifier.width(8.dp))
                 Text("Add safe app")
+            }
+        }
+    }
+}
+
+/** Payment apps ShieldHero makes way for, or the one-time setup that needs. */
+@Composable
+private fun PaymentAppsCard(repo: InstalledAppsRepository, now: Long) {
+    val context = LocalContext.current
+    val granted = remember(now) { PaymentPause.hasGrant(context) }
+    val ready = remember(now) { PaymentPause.canPause(context) }
+    val apps by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { PaymentPause.packages(context).sortedBy { repo.label(it).lowercase() } } }
+    val colors = LocalStatusColors.current
+    BentoCard(Modifier.fillMaxWidth().testTag("payment_apps_card")) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Payment apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            StatusPill(if (ready) "Automatic" else "Needs setup", if (ready) colors.success else colors.warning)
+        }
+        Text(
+            when {
+                ready -> "UPI and bank apps don't run while an accessibility service is on. ShieldHero switches its own off while one is open, and back on as soon as you leave. If an app still complains, open it from here."
+                granted -> "Turn on Usage access for ShieldHero: it shows when you leave a payment app, so protection can come back on."
+                else -> "UPI and bank apps don't run while an accessibility service is on. ShieldHero can switch its own off just for them. This needs one command, once, from a computer with USB debugging:"
+            },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp, top = 2.dp, bottom = 4.dp),
+        )
+        if (!granted) SelectionContainer {
+            Text(PaymentPause.grantCommand(context), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp).testTag("payment_command"))
+        }
+        if (ready) apps.forEach { pkg ->
+            Row(
+                Modifier.fillMaxWidth().clickable { PaymentPause.open(context, pkg) }.padding(8.dp).testTag("payment_open_$pkg"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppIcon(pkg, repo, 32.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(repo.label(pkg), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
