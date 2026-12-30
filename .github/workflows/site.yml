@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: main   # the newest site, also when an older release is edited
       - name: Assemble the site and its downloads
         env:
           GH_TOKEN: ${{ github.token }}

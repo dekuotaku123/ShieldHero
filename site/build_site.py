@@ -5,12 +5,14 @@ Copies site/ and docs/images/, puts the newest Android APK in downloads/ (so the
 GitHub page in between) and writes downloads.json with its version, size, date and SHA-256.
 The ShieldHero Installer (Android 13 and newer) comes from its own installer-v* releases; until one exists, the
 site simply doesn't show it.
+Text that would go stale is filled in from the newest Android release too: the "What's new" list (release names) and
+the DNS servers (FilteredDns.kt at that release's tag), wherever index.html has a data-auto="..." span.
 Only the Android app is offered on the site for now; the Windows and Linux versions are shown as coming soon.
 
   python3 site/build_site.py --out _site            # CI: newest APK from GitHub Releases (needs gh + GH_TOKEN)
   python3 site/build_site.py --out DIR --local      # preview: APK already on this computer, no downloads
 """
-import argparse, datetime, glob, hashlib, json, os, re, shutil, subprocess, sys
+import argparse, datetime, glob, hashlib, html, json, os, re, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -60,6 +62,41 @@ def release_title(rel):
     return title[:1].upper() + title[1:] if title else "Release"
 
 
+DNS_SOURCE = "android/app/src/main/java/com/shieldhero/app/domain/FilteredDns.kt"
+
+
+def dns_texts(source):
+    """The app's DNS servers as page text; the default is the first one."""
+    options = re.findall(r'Option\("([\d.]+)", "([^"]+)"', source)
+    if len(options) < 2 or "val DEFAULT = options.first().ip" not in source:
+        raise ValueError("FilteredDns.kt has changed: update dns_texts()")
+    names = [name for _, name in options[1:]]
+    others = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    return {"dns-default": "%s, %s" % (options[0][1], options[0][0]), "dns-others": others}
+
+
+def changelog(releases):
+    """Same rows as releases() in app.js, so the list is there without JavaScript too."""
+    rows = []
+    for r in releases:
+        d = datetime.datetime.fromisoformat(r["date"].replace("Z", "+00:00"))
+        rows.append('        <div class="release"><div><span class="pill green">Android %s</span></div><div><b>%s</b><div class="muted">%s</div></div></div>'
+                    % (html.escape(r["version"]), html.escape(r["title"]), "%d %s" % (d.day, d.strftime("%B %Y"))))
+    return "\n".join(rows)
+
+
+def fill_page(page, texts, releases):
+    for key, text in texts.items():
+        page, n = re.subn(r'(<span data-auto="%s">)[^<]*(</span>)' % re.escape(key), lambda m: m[1] + html.escape(text) + m[2], page)
+        if not n:
+            raise ValueError("index.html has no data-auto=\"%s\"" % key)
+    if releases:
+        page, n = re.subn(r'(<div class="card" id="changelog">\n).*?(\n      </div>)', lambda m: m[1] + changelog(releases) + m[2], page, count=1, flags=re.S)
+        if not n:
+            raise ValueError("index.html has no changelog card")
+    return page
+
+
 PLATFORMS = (("android", "*.apk", "ShieldHero-Android.apk"), ("installer", "*.apk", "ShieldHero-Installer.apk"))
 
 
@@ -79,6 +116,7 @@ def main():
     os.makedirs(dl)
     data = {"generated": datetime.datetime.now(datetime.timezone.utc).isoformat(), "releases": []}
 
+    dns_source = None
     if args.local:
         def apks(prefix):
             return sorted(glob.glob(os.path.join(ROOT, "android", "release", prefix + "[0-9]*.apk")), key=os.path.getmtime)
@@ -113,10 +151,21 @@ def main():
             shutil.move(files[0], dst)
             shutil.rmtree(tmp, ignore_errors=True)
             data[plat] = entry(dst, version_of(rel["tagName"]), rel["publishedAt"], stable)
+            if plat == "android":   # what the released app does, not what main may already have
+                dns_source = run("git", "show", rel["tagName"] + ":" + DNS_SOURCE)
         for r in [r for r in rels if platform_of(r["tagName"]) == "android"][:14]:
             title = release_title(r)
             data["releases"].append({"platform": "android", "version": version_of(r["tagName"]), "title": title,
                                      "date": r["publishedAt"], "tag": r["tagName"]})
+
+    if dns_source is None:
+        with open(os.path.join(ROOT, DNS_SOURCE), encoding="utf-8") as f:
+            dns_source = f.read()
+    index = os.path.join(out, "index.html")
+    with open(index, encoding="utf-8") as f:
+        page = f.read()
+    with open(index, "w", encoding="utf-8", newline="\n") as f:
+        f.write(fill_page(page, dns_texts(dns_source), data["releases"]))
 
     with open(os.path.join(out, "downloads.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
